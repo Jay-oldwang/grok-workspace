@@ -37,6 +37,8 @@ Use `accepted` when someone takes the assignment, `working` once work begins and
 
 When the user requests an answer in the original private chat, include that reply in the assignment and in the list of outstanding confirmations. Once the result is checked, the coordinator sends a short confirmation to that Bot. It answers in the original chat and reports delivery or a specific failure. A message to another Bot alone cannot close this step.
 
+**After a confirmed reply** the authorized current recorder appends the time and evidence to the same task. Remove only that recipient from `--awaiting`. Use `--awaiting -` only for the last reply. Reopen the task with `check ID` and verify the remaining list, version and holds. Keep the reviewed files intact. Do not infer user approval or release a hold. If the record is frozen, writing is prohibited or the session ends, report what is still missing and reconcile it at the next authorized opportunity.
+
 For example, a user privately asks a specialist to change only the meeting time and hold the group post. The specialist halts posting. The owner asks the writer to confirm the time and the sender to check whether anything went out. Finishing the edit does not lift the hold.
 
 ## 4. Keep versions and check authority
