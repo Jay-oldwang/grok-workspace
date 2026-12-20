@@ -24,7 +24,7 @@ class WorkspaceTests(unittest.TestCase):
 
     def cli(self, command, *args, codes=(0,)):
         result = subprocess.run(
-            [sys.executable, "-X", "utf8", str(CLI), command, "--root", str(self.root), *args],
+            [sys.executable, "-B", "-X", "utf8", str(CLI), command, "--root", str(self.root), *args],
             cwd=self.work, capture_output=True, encoding="utf-8", timeout=20,
         )
         self.assertIn(result.returncode, codes, f"{command}\n{result.stdout}\n{result.stderr}")
@@ -246,6 +246,104 @@ class WorkspaceTests(unittest.TestCase):
         self.set_past_check("paused")
         self.assertIn("LOG_MISMATCH", self.cli("check", codes=(1,)))
         self.cli("update", "T01", "--note", "Conflict", codes=(2,))
+
+    def freeze(self):
+        self.create_archive()
+        self.cli("update", "T01", "--status", "paused", "--note", "Transfer",
+                 "--current", "v1", "--freeze", "--work-stop", "No restart",
+                 "--record-stop", "Stopped")
+        report = json.loads(self.cli("handoff", "T01", "--json"))
+        self.assertNotIn("receipt_matched", report)
+        data = {k: report["tasks"][0][k] for k in ("id", "status", "current", "next", "limits")}
+        data.update(revision=report["revision"], writer_stopped=True, pending_writes=False)
+        receipt = self.work / "readback.json"
+        receipt.write_text(json.dumps(data), encoding="utf-8")
+        return receipt
+
+    def transfer(self, path, codes=(0,)):
+        self.cli("takeover", "T01", "--receipt", path, "--owner", "D",
+                 "--recorder", "D", "--note", "Authorized change", codes=codes)
+
+    def test_freeze_requires_two_checkpoints_and_a_selection(self):
+        self.create_archive()
+        original = self.record.read_bytes()
+        base = ("update", "T01", "--freeze", "--note", "Stop", "--work-stop", "Wait")
+        self.cli(*base, "--current", "v1", codes=(2,))
+        self.cli(*base, "--record-stop", "Stopped", codes=(2,))
+        self.assertEqual(original, self.record.read_bytes())
+
+    def test_freeze_preserves_status_and_requires_current_receipt(self):
+        path = self.freeze()
+        before = self.record.read_bytes()
+        self.archive("v2", codes=(2,))
+        self.assertFalse((self.copy.parent.parent / "v2").exists())
+        self.cli("update", "T01", "--note", "Stray write", codes=(2,))
+        self.assertEqual(before, self.record.read_bytes())
+        args = ("handoff", "T01", "--receipt", path)
+        self.assertIn("交接回执 · 匹配", self.cli(*args, "--lang", "zh"))
+        self.assertTrue(json.loads(self.cli(*args, "--json"))["receipt_matched"])
+        self.transfer(path)
+        new = json.loads(self.record.read_bytes())
+        self.assertEqual((new["status"], new["owner"], new["recorder"]), ("paused", "D", "D"))
+        self.assertFalse(new["frozen"])
+        self.assertEqual(new["log"][-1]["takeover_from"], json.loads(path.read_bytes())["revision"])
+        self.assertFalse(json.loads(self.cli(*args, "--json", codes=(1,)))["receipt_matched"])
+        self.cli("update", "T01", "--note", "Stop again", "--freeze")
+        self.transfer(path, codes=(2,))
+
+    def test_takeover_rechecks_artifact_and_pending_writes(self):
+        path = self.freeze()
+        original = self.record.read_bytes()
+        data = json.loads(path.read_bytes())
+        for bad in ({"pending_writes": True}, {"writer_stopped": 1}, {"id": "T02"}, {"revision": ""}):
+            path.write_text(json.dumps({**data, **bad}), encoding="utf-8")
+            self.transfer(path, codes=(2,))
+        path.write_text(json.dumps(data), encoding="utf-8")
+        self.copy.write_bytes(b"changed")
+        out = json.loads(self.cli("handoff", "T01", "--receipt", path, "--json", codes=(1,)))
+        self.assertTrue(out["receipt_matched"])
+        self.assertEqual(out["issues"][0]["code"], "HASH_MISMATCH")
+        self.transfer(path, codes=(2,))
+        self.assertEqual(original, self.record.read_bytes())
+
+    def test_rejected_draft_requires_reason_and_cannot_be_used(self):
+        self.create_archive()
+        base = ("archive", "T01", self.source, "--author", "A", "--version", "v2", "--rejected")
+        self.cli(*base, codes=(2,))
+        reason = self.work / "reason.txt"
+        reason.write_text("Missing source.\n", encoding="utf-8-sig")
+        self.cli(*base, "--note-file", reason)
+        old = self.record.read_bytes()
+        self.assertEqual(json.loads(old)["log"][-1]["note"], "Missing source.")
+        for field in ("--current", "--verified", "--delivered"):
+            self.cli("update", "T01", field, "v2", "--note", "Oops", codes=(2,))
+        self.assertEqual(old, self.record.read_bytes())
+        self.cli("update", "T01", "--current", "v1", "--note", "Use v1",
+                 "--work-stop", "OK", "--record-stop", "OK")
+        self.assertIn("已否决 · tasks/T01/artifacts/v2", self.cli("handoff", "T01", "--lang", "zh"))
+        self.cli("update", "T01", "--reject", "v1", "--note-file", reason, codes=(2,))
+        self.cli("update", "T01", "--reject", "v1", "--current", "-", "--note-file", reason)
+        self.cli("update", "T01", "--current", "v1", "--note", "Stale", codes=(2,))
+
+    def test_no_partial_archive_on_bad_note(self):
+        self.create_archive()
+        note = self.work / "long.txt"
+        note.write_text("one\ntwo", encoding="utf-8")
+        self.cli("archive", "T01", self.source, "--version", "v2", "--author", "A",
+                 "--note-file", note, codes=(2,))
+        self.assertFalse((self.copy.parent.parent / "v2").exists())
+
+    def test_display_zone_is_not_persisted(self):
+        self.freeze()
+        original = self.record.read_bytes()
+        self.assertIn("UTC+08:00", self.cli("handoff", "T01", "--tz", "+08:00"))
+        self.assertIn("UTC-05:30", self.cli("check", "--tz=-05:30"))
+        html = self.cli("status", "--html", "--lang", "zh", "--tz", "-05:30")
+        for item in ("已停写", "UTC-05:30", "停点", "2/2", "已核验", "已交付"):
+            self.assertIn(item, html)
+        self.assertNotIn("No restart", html)
+        self.cli("status", "--tz", "+08:60", codes=(2,))
+        self.assertEqual(original, self.record.read_bytes())
 
 if __name__ == "__main__":
     unittest.main()

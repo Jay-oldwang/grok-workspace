@@ -3,17 +3,10 @@
 from html import escape
 
 
-_STATUS = {
-    "planned": ("Planned", "计划中"),
-    "assigned": ("Assigned", "已指派"),
-    "accepted": ("Accepted", "已接受"),
-    "working": ("In progress", "进行中"),
-    "review": ("In review", "待审核"),
-    "blocked": ("Blocked", "受阻"),
-    "paused": ("Paused", "已暂停"),
-    "done": ("Done", "已完成"),
-    "cancelled": ("Cancelled", "已取消"),
-}
+if __package__:
+    from .display import freeze_label, issue_detail, status_label
+else:
+    from display import freeze_label, issue_detail, status_label
 
 _CSS = """
 *{box-sizing:border-box}
@@ -83,17 +76,25 @@ def render(report: dict, lang: str) -> str:
     for task in tasks:
         status = task["status"]
         style = ' class="alert"' if status == "blocked" else ""
-        label = tr(*_STATUS[status]) if status in _STATUS else status
+        label = status_label(status, lang)
+        if "frozen" in task:
+            label += " · " + freeze_label(task["frozen"], lang)
         values = [label, task["owner"], task["current"], task["next"], task["check_at"]]
         cells = "".join(f'<td><span class="label" aria-hidden="true">{h}</span>{text(v)}</td>'
                         for h, v in zip(headings[1:], values))
+        info = (f'<small>{tr("Verified", "已核验")} · {text(task.get("verified"))}'
+                f' / {tr("Delivered", "已交付")} · {text(task.get("delivered"))}</small>')
+        if "work_stop" in task:
+            info += (f'<small>{tr("Checkpoints", "停点")} · '
+                     f'{int(bool(task["work_stop"])) + int(bool(task["record_stop"]))}/2 · '
+                     f'{tr("Limits", "权限边界")} · {tr("recorded", "已登记") if task.get("limits") else "—"}</small>')
         rows.append(f'<tr{style}><th scope="row"><code>{text(task["id"])}</code>'
-                    f'{text(task["title"])}</th>{cells}</tr>')
+                    f'{text(task["title"])}{info}</th>{cells}</tr>')
     table = (f'<table aria-labelledby="tasks"><thead><tr>{columns}</tr></thead>'
              f'<tbody>{"".join(rows)}</tbody></table>' if rows else
              f'<p>{tr("No tasks recorded yet.", "暂无任务记录。")}</p>')
     items = "".join(f'<li><b>{text(i["id"])}</b><code>{text(i["code"])}</code>'
-                    f'<span>{text(i["detail"])}</span></li>' for i in issues)
+                    f'<span>{text(issue_detail(i, lang))}</span></li>' for i in issues)
     checks = (f"<ul>{items}</ul>" if items else
               f'<p>{tr("No outstanding checks.", "暂无待核项。")}</p>')
     return f"""<!doctype html>

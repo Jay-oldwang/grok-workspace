@@ -1,6 +1,6 @@
 # Grok Workspace
 
-**简体中文** · [English](README.en.md)　|　[快速接入](#快速接入) · [交接示例](examples/README.md) · [团队工作台](workflows/dashboard.md) · [工具](tools/README.md) · [v1.0.0](https://github.com/Jay-oldwang/grok-workspace/releases/tag/v1.0.0) · [MIT](LICENSE)
+**简体中文** · [English](README.en.md)　|　[快速接入](#快速接入) · [交接示例](examples/README.md) · [团队工作台](workflows/dashboard.md) · [工具](tools/README.md) · [v1.0.1](https://github.com/Jay-oldwang/grok-workspace/releases/tag/v1.0.1) · [MIT](LICENSE)
 
 **给 Grok Bot 团队一个共享工作库。你可以找任何一位 Bot 改要求，接手的人能查到改了什么、交了哪一版、还有什么不能做。**
 
@@ -21,15 +21,15 @@ Grok Workspace 是一个独立社区项目。用一组中英文工作指令、�
 **1. 把下面一段发给常用的主 Bot。** 这一步只让它了解情况、提出安排。
 
 ```text
-请用中文读取 Grok Workspace v1.0.0 的接入指南和适用的岗位卡。
-https://github.com/Jay-oldwang/grok-workspace/blob/v1.0.0/AGENTS.md
+请用中文读取 Grok Workspace v1.0.1 的接入指南和适用的岗位卡。
+https://github.com/Jay-oldwang/grok-workspace/blob/v1.0.1/AGENTS.md
 
 我希望保留现有 Bot 和工作习惯。只根据我允许你查看的资料，建议一个最简单的方案。告诉我谁负责结果，谁记录，成果放在哪里，我私聊改要求时怎么同步，成员没回时谁来查。能由一个 Bot 完成的小事就不组队。
 
 只问会影响方案的问题。先别写文件、改记忆、联系其他 Bot、创建成员或安排定时任务。读不到请说明，等我提供文件。
 ```
 
-看不到 GitHub 时，可[下载 ZIP](https://github.com/Jay-oldwang/grok-workspace/archive/refs/tags/v1.0.0.zip)，解压后把 [AGENTS.md](AGENTS.md)、[岗位卡](roles/README.md)和[协作手册](workflows/README.md)作为资料提供。无需把自己的数据传到此仓库。
+看不到 GitHub 时，可[下载 ZIP](https://github.com/Jay-oldwang/grok-workspace/archive/refs/tags/v1.0.1.zip)，解压后把 [AGENTS.md](AGENTS.md)、[岗位卡](roles/README.md)和[协作手册](workflows/README.md)作为资料提供。无需把自己的数据传到此仓库。
 
 **2. 选好保存位置，再决定启用范围。** 新用户可以先把下面这段发给同一位 Bot，试一次纯文字交接。
 
@@ -55,7 +55,7 @@ https://github.com/Jay-oldwang/grok-workspace/blob/v1.0.0/AGENTS.md
 
 ## 看一次工具演示
 
-安装了 Python 3.10+ 时，在解压后的目录运行以下命令。无需安装依赖。演示只使用临时目录里的虚构任务。
+安装了 Python 3.10+ 时，在解压后的目录运行以下命令。无需安装依赖。云电脑只有 `python3` 时，请把下方命令中的 `python` 换成 `python3`。演示只使用临时目录里的虚构任务。
 
 ```sh
 python tools/demo.py --lang zh
@@ -67,7 +67,7 @@ python tools/demo.py --lang zh
 
 - **保存地点由你决定。** 真实记录放在源码目录之外。共享云电脑上的其他 Bot 可能访问同一批文件。需要跨账号交接时，另行授权私有存储并验证新成员能打开原件。仓库不自带同步服务。
 - **跟进依赖实际触发。** 要求成员回报，超时先查原人。脚本只在调用时读取记录。无人值守需要另行配置可用的例行任务或事件，运行会消耗用量。静态看板展示上次核实的结果。
-- **核对范围有边界。** 工具能检查文件和登记的状态，无法证明 Bot 正在工作、用户已阅读或批准。观星夜是虚构示例，本版没有完成 Grok Bot 实机端到端验证。
+- **核对范围有边界。** 工具能检查文件和登记的状态，无法证明 Bot 正在工作、用户已阅读或批准。观星夜是虚构示例。首次在 Grok Bot 上试用 v1.0.0 时，接手成员找回了选定稿，工具识别了等长改写和过期回执。v1.0.1 新增否决稿保护和停写交接，见[操作指南](tools/README.md)。
 
 Grok Bot 官方资料 · [机器人与记忆](https://docs.grok.com/grok-bot/bots) · [消息与交接](https://docs.grok.com/grok-bot/chat-and-collaboration) · [云电脑](https://docs.grok.com/grok-bot/how-grok-bot-works) · [Pages](https://docs.grok.com/grok-bot/pages) · [例行任务](https://docs.grok.com/grok-bot/skills-routines-and-automations)
 

@@ -20,44 +20,55 @@ python tools/demo.py --lang zh
 python tools/workspace.py init --root ../my-private-work
 python tools/workspace.py add NIGHT-01 --root ../my-private-work --title "观星通知" --owner A --recorder C --request "通知改到20点" --limits "只供审稿，禁止发布" --next "核对时间"
 python tools/workspace.py update NIGHT-01 --root ../my-private-work --status assigned --check-at 2030-08-01T12:00+08:00 --note "A已将写稿任务发给B"
-python tools/workspace.py archive NIGHT-01 examples/drafts/v3.md --root ../my-private-work --version v3 --author B
-python tools/workspace.py update NIGHT-01 --root ../my-private-work --status review --current v3 --verified v3 --delivered v3 --check-at - --next "等用户审稿" --work-stop "20点集合，禁止外发" --record-stop "C已回读v3，停写，无在途" --note "模拟交付，A核对v3后私下送审"
+python tools/workspace.py archive NIGHT-01 examples/drafts/v3.md --root ../my-private-work --version v3 --author B --note "保留20点版本供审阅"
+python tools/workspace.py update NIGHT-01 --root ../my-private-work --status review --current v3 --freeze --check-at - --next "等负责人核验后再送审" --work-stop "20点集合，禁止外发" --record-stop "C已回读v3，停写，无在途" --note "v3 待核验，尚未发送"
 python tools/workspace.py check --root ../my-private-work --lang zh
-python tools/workspace.py status --root ../my-private-work --lang zh --save-board board.html
+python tools/workspace.py status --root ../my-private-work --lang zh --tz +08:00 --save-board board.html
 python tools/workspace.py handoff NIGHT-01 --root ../my-private-work --lang zh
 ```
 
-打开私有目录里的 `board.html` 查看快照。再次输出时换一个文件名。所有子命令可加 `--help` 或 `--json`。文字报告可用 `--lang zh`，状态码和 JSON 键始终采用英文。不要把 `handoff` 或 JSON 的原始输出贴到公共页面。
+打开私有目录里的 `board.html` 查看快照。再次输出时换一个文件名。所有子命令可加 `--help` 或 `--json`。文字报告可用 `--lang zh`，状态码和 JSON 键始终采用英文。`workspace.py` 各命令默认按 UTC 显示时间。用 `--tz +08:00` 或 `--tz=-05:30` 统一文字和看板的时区，原始记录和 JSON 不变。不要把 `handoff` 或 JSON 的原始输出贴到公共页面。
 
 ## 写入规则
 
 - `init` 仅接受新目录、空目录或已标记的同格式工作库。重复运行保留原文件。`team.json` 是可选的成员清单，默认空。`inbox/` 放获准共享的待收材料，`knowledge/` 放可复用的经验。
-- `add` 建立 `tasks/<id>/task.json`。`update` 只改变指定字段，每次附一条 `--note` 说明来源或回执。用 `--owner`、`--recorder` 记岗位变化。工具不会验证操作人身份，交接前先确认旧人停写。一次任务由一人记，其他人分别交件。写入期间独占标记 `.writing` 防止本工具并发写入。
+- `add` 建立 `tasks/<id>/task.json`。`update` 只改变指定字段，每次附一条备注说明来源或回执。用 `--owner`、`--recorder` 记岗位变化。工具不会验证操作人身份，交接前先确认旧人停写。一次任务由一人记，其他人分别交件。写入期间独占标记 `.writing` 防止本工具并发写入。
+- `archive` 可选填备注说明保留或否决的理由，`update` 和 `takeover` 必须填写。用 `--note` 或 `--note-file` 二选一。后者读取私有目录里的 UTF-8 单行文本文件，可避免备注出现在命令历史中。备注仍会写入工作记录。
 - `archive` 每版复制一个文件到 `tasks/<id>/artifacts/<version>/`，校对源文件和副本 SHA-256。多件交付可用独立版本标签或打成一份归档。保留原件，不复用标签。编号和版本限 1–64 位英文字母、数字、下划线或连字符，首位为字母或数字。选用普通文件，工作目录内避免链接、联接点和隐藏文件。
-- `--current` 选用哪一版，`--verified` 负责人验过哪一版，`--delivered` 实际交给用户哪一版。仅归档不会自动选版。切换当前版时重新填写两个停点。用单个 `-` 清空版本、检查时间或停点字段。`done` 要求三版一致、文件校验通过、两个停点齐全。人工判断、批准和送达仍需另外核对。
+- `--current` 选择当前稿。进入 `review` 可以只选稿。负责人实际完成内部核验后才填 `--verified`，实际交给用户后才填 `--delivered`。用户批准另记，不能从前两项推断。仅归档不会自动选版。切换当前版时重新填写两个停点。用单个 `-` 清空版本、检查时间或停点字段。`done` 要求三版一致、文件校验通过、两个停点齐全。人工判断、批准和送达仍需另外核对。
 - `planned → assigned → accepted → working → review → done` 表示计划、已派、已接、已开工、送审、完成。`blocked` 受阻，`paused` 暂停，`cancelled` 取消。只登记有依据的状态。`assigned`、`accepted`、`working` 必须有带时区的回报点。工具只在调用时检查，不后台计时。
+
+### 保留否决稿，防止误用
+
+归档时用 `archive … --rejected --note "依据不足"`。已存的稿件可用 `update … --reject v2 --note "依据不足"`，同一次更新中清空或替换指向 v2 的版本字段。否决稿可回读，工具会阻止把它设为当前、已核验或已交付版本。重新采用时另存新版本。旧记录中的自由文字不会自动变成否决标记。
+
+看板只展示版本、停点数量和权限边界是否已登记。具体限制请查私有交接记录。回执按任务和快照分开保存在私有目录。交接各方请统一工具版本，旧客户端没有这些保护。
 
 ## 交接核对
 
-接手人先看 `handoff NIGHT-01 --root ../my-private-work --json`，打开实际原件，独立复述范围并核实旧人停写和在途动作。将以下格式的回执保存在私有目录，替换 `revision` 为本次报告顶部的值。没有核清的布尔值用 `null`，不要为了通过检查照填。
+示例在 `update` 时加了可选的 `--freeze`。冻结前需写明工作和记录两个停点，有原件还须选择当前版本。仅填写 `--record-stop` 不会冻结。冻结后工具拒绝该任务的 `update` 和 `archive`。
+
+接手人先看 `handoff NIGHT-01 --root ../my-private-work --json`，打开实际原件，独立复述范围并核实旧人停写和在途动作。按下方格式保存为 `../my-private-work/readback.json`，用本次交接的快照指纹替换 `REPLACE`。请用 UTF-8 保存，Windows PowerShell 重定向可能产生 UTF-16。没有核清的布尔值用 `null`，不要为了通过检查照填。
 
 ```json
-{"id":"NIGHT-01","status":"review","current":"v3","next":"等用户审稿","limits":"只供审稿，禁止发布","revision":"REPLACE","writer_stopped":true,"pending_writes":false}
+{"id":"NIGHT-01","status":"review","current":"v3","next":"等负责人核验后再送审","limits":"只供审稿，禁止发布","revision":"REPLACE","writer_stopped":true,"pending_writes":false}
 ```
 
 ```sh
 python tools/workspace.py handoff NIGHT-01 --root ../my-private-work --receipt ../my-private-work/readback.json --lang zh
 ```
 
-核对逐字段精确匹配，记录更新后旧回执即失效。此操作不改变负责人或授权。摘要里的版本值用于识别记录变化，无法验证对方身份或理解程度。
+`handoff --receipt` 只读比对并显示是否匹配，JSON 中的 `receipt_matched` 表示字段比对结果。即使匹配也要处理其余异常。记录变化后须重新核对，旧回执失效。
+
+**另获接手授权后**，若 D 兼任两岗，可用 `python tools/workspace.py takeover NIGHT-01 --root ../my-private-work --receipt ../my-private-work/readback.json --owner D --recorder D --note "D 已获授权接手"`。工具复核回执和文件完整性，交接并解除写入冻结，保留任务状态、两个停点及权限边界。暂停的任务仍暂停。工具无法验证身份或授予权限。
 
 ## 看懂检查结果
 
 | 结果 | 如何处理 |
 |---|---|
 | `OVERDUE`、`NO_RECEIPT`、`NO_START`、`NO_CHECK_TIME` | 核对约定时间、接单或开工证据，询问原负责人，避免重复派工。 |
-| `MISSING_FILE`、`HASH_MISMATCH`、`UNINDEXED` | 查清缺件、被改写原件或尚未登记的副本，保留现场。 |
-| `MISSING_CHECKPOINT`、`NO_SELECTION`、`VERSION_MISMATCH`、`RECEIPT_MISMATCH` | 核实当前版本、两个停点和最新交接回执。 |
+| `MISSING_FOLDER`、`MISSING_FILE`、`HASH_MISMATCH`、`UNINDEXED` | 查清缺件、被改写原件或尚未登记的副本，保留现场。 |
+| `NO_CURRENT`、`UNKNOWN_VERSION`、`REJECTED_VERSION`、`MISSING_CHECKPOINT`、`NO_SELECTION`、`VERSION_MISMATCH`、`RECEIPT_MISMATCH` | 核实当前版本、两个停点和最新交接回执。 |
 | `INVALID_RECORD`、`LOG_MISMATCH` | 暂停受影响的写入，先备份，再对照最后可信记录核实。不要直接改日志消除提示。 |
 | `WRITE_IN_PROGRESS`、`CHANGED_DURING_SCAN` | 等写入结束后重查。若中断留下标记，先确认没有写入者并核对文件，再由有权维护者处理。 |
 

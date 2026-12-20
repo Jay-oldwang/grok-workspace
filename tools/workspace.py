@@ -15,7 +15,12 @@ import unicodedata
 import sys
 import tempfile
 
-VERSION = "1.0.0"
+if __package__:
+    from .display import board_data, freeze_label, offset, stamp, status_label, summary
+else:
+    from display import board_data, freeze_label, offset, stamp, status_label, summary
+
+VERSION = "1.0.1"
 SOURCE = Path(__file__).resolve().parents[1]
 MARKER = ".grok-workspace"
 FORMAT = "grok-workspace/1"
@@ -130,12 +135,26 @@ def locked(root):
         flag.unlink()
 
 
-def save(folder, task, note):
+def snapshot(task):
+    fields = ("owner", "recorder", "next", "limits") + FIELDS
+    if "frozen" in task:
+        fields += ("frozen",)
+    values = {k: task[k] for k in fields}
+    rejected = [v["version"] for v in task["artifacts"] if v.get("rejected")]
+    if rejected:
+        values["rejected_versions"] = rejected
+    return values
+
+
+def revision(task):
+    return hashlib.sha256(encode(task).encode("utf-8")).hexdigest()
+
+
+def save(folder, task, note, **event):
     """Write a complete revision, then reopen and compare it."""
     task["updated_at"] = now()
-    fields = ("owner", "recorder", "next", "limits") + FIELDS
     task["log"].append(dict(at=task["updated_at"], status=task["status"],
-                            note=label(note), snapshot={k: task[k] for k in fields}))
+                            note=label(note), snapshot=snapshot(task), **event))
     target = physical(folder / "task.json")
     with tempfile.NamedTemporaryFile(dir=folder, delete=False, mode="w",
                                      newline="\n", encoding="utf-8") as temp:
@@ -166,6 +185,8 @@ def load_task(folder):
     task = read_json(folder / "task.json")
     if not isinstance(task, dict) or task.get("id") != folder.name or task.get("status") not in STATES:
         raise ValueError("Task identity or status")
+    if type(task.get("frozen", False)) is not bool:
+        raise ValueError("Invalid freeze state")
     for k in TEXT:
         label(task.get(k))
     for k in FIELDS:
@@ -181,6 +202,13 @@ def load_task(folder):
             raise ValueError("Invalid log entry")
         time_value(label(item.get("at")))
         label(item.get("note"))
+        if "rejected" in item:
+            key(item["rejected"])
+        if "archive" in item:
+            if not isinstance(item["archive"], dict):
+                raise ValueError("Invalid archive log entry")
+            key(item["archive"].get("version"))
+            filename(item["archive"].get("name"))
     seen = set()
     for entry in task["artifacts"]:
         if not isinstance(entry, dict):
@@ -188,6 +216,8 @@ def load_task(folder):
         version = key(entry.get("version")).casefold()
         filename(entry.get("name"))
         label(entry.get("author"))
+        if type(entry.get("rejected", False)) is not bool:
+            raise ValueError("Invalid rejection flag")
         time_value(label(entry.get("at")))
         if version in seen or not re.fullmatch("[0-9a-f]{64}", label(entry.get("sha256"))):
             raise ValueError("Duplicate version or invalid digest")
@@ -195,14 +225,25 @@ def load_task(folder):
     return task
 
 
-def archive(folder, source, version, author):
-    """Keep partial copies visible after failure. Never reuse a version directory."""
+def writable(folder):
     task = load_task(folder)
+    if not consistent(task):
+        raise ValueError("LOG_MISMATCH. Reconcile the record before writing")
+    if task.get("frozen"):
+        raise ValueError("FROZEN. Confirm a handoff before takeover")
+    return task
+
+
+def archive(folder, source, version, author, note=None, rejected=False):
+    """Keep partial copies visible after failure. Never reuse a version directory."""
+    task = writable(folder)
+    if rejected and note is None:
+        raise ValueError("A rejected draft needs a reason in --note or --note-file")
+    if note is not None:
+        label(note)
     key(version)
     label(author)
     filename(source.name)
-    if not consistent(task):
-        raise ValueError("LOG_MISMATCH. Reconcile the record before archiving")
     if not physical(source).is_file():
         raise ValueError("Expected a regular source file")
     parent = physical(folder / "artifacts")
@@ -218,14 +259,15 @@ def archive(folder, source, version, author):
         raise ValueError("Copy mismatch. Inspect the unindexed version")
     task["artifacts"].append(dict(version=version, name=target.name, author=author,
                                   sha256=checksum, at=now()))
-    save(folder, task, f"Archived {version} / {source.name}")
+    if rejected:
+        task["artifacts"][-1]["rejected"] = True
+    save(folder, task, note or f"Archived {version} / {source.name}",
+         archive=dict(version=version, name=source.name))
     return task
 
 
 def update(folder, args):
-    task = load_task(folder)
-    if not consistent(task):
-        raise ValueError("LOG_MISMATCH. Reconcile the record before updating")
+    task = writable(folder)
     versions = {item["version"] for item in task["artifacts"]}
     if args.current is not None and args.current != task["current"]:
         task["work_stop"] = task["record_stop"] = ""
@@ -237,14 +279,55 @@ def update(folder, args):
             if k in ("current", "verified", "delivered") and value != "-" and value not in versions:
                 raise ValueError("Unknown version. Archive the file first")
             task[k] = "" if k in FIELDS and value == "-" else label(value)
+    if args.reject:
+        if args.reject not in versions:
+            raise ValueError("Unknown version. Archive the file first")
+        item = next(v for v in task["artifacts"] if v["version"] == args.reject)
+        item["rejected"] = True
+    if rejected_selections(task):
+        raise ValueError("REJECTED_VERSION. Archive a new approved version before using it")
     if task["status"] == "done":
         report = {"issues": [], "checked_at": now()}
         inspect_task(folder, task, report)
         if report["issues"]:
             raise ValueError("Cannot close. Check " + ", ".join(
                 item["code"] + "/" + item["detail"] for item in report["issues"]))
-    save(folder, task, args.note)
+    if args.freeze:
+        require_handoff(folder, task)
+        task["frozen"] = True
+    save(folder, task, args.note, **({"rejected": args.reject} if args.reject else {}))
     return task
+
+
+def require_handoff(folder, task, receipt=None):
+    """Check the selected task under the existing writer lock."""
+    report = dict(tasks=[task], issues=[], checked_at=now(), revision=revision(task))
+    inspect_task(folder, task, report, handoff=True)
+    if receipt is not None:
+        compare_receipt(report, receipt)
+    # Delayed work still needs a safe handoff. Leave its reminders visible.
+    blocking = [i["code"] for i in report["issues"]
+                if i["code"] not in ("NO_CHECK_TIME", "OVERDUE", "NO_RECEIPT", "NO_START")]
+    if blocking:
+        raise ValueError("Cannot hand off. Check " + ", ".join(blocking))
+
+
+def takeover(folder, args):
+    task = load_task(folder)
+    if not consistent(task):
+        raise ValueError("LOG_MISMATCH. Reconcile the record before takeover")
+    if not task.get("frozen"):
+        raise ValueError("No frozen handoff to take over")
+    require_handoff(folder, task, args.receipt)
+    previous = revision(task)
+    task.update(owner=label(args.owner), recorder=label(args.recorder), frozen=False)
+    save(folder, task, args.note, takeover_from=previous)
+    return task
+
+
+def rejected_selections(task):
+    rejected = {v["version"] for v in task["artifacts"] if v.get("rejected")}
+    return [k for k in ("current", "verified", "delivered") if task[k] in rejected]
 
 
 def inspect_task(folder, task, report, handoff=False):
@@ -280,24 +363,25 @@ def inspect_task(folder, task, report, handoff=False):
     for k in ("current", "verified", "delivered"):
         if task[k] and task[k] not in indexed:
             warn("UNKNOWN_VERSION", k)
+    for field in rejected_selections(task):
+        warn("REJECTED_VERSION", field)
     if state in ("review", "done") and not task["current"]:
         warn("NO_CURRENT", state)
     if state == "done":
         for k in ("verified", "delivered"):
             if not task[k] or task[k] != task["current"]:
                 warn("VERSION_MISMATCH", k)
-    if handoff or state == "done":
+    if handoff or task.get("frozen") or state == "done":
         for k in ("work_stop", "record_stop"):
             if not task[k]:
                 warn("MISSING_CHECKPOINT", k)
-    if handoff and indexed and not task["current"]:
+    if (handoff or task.get("frozen")) and indexed and not task["current"]:
         warn("NO_SELECTION", "current")
 
 
 def consistent(task):
     last = task["log"][-1]
-    fields = ("owner", "recorder", "next", "limits") + FIELDS
-    return (last.get("snapshot") == {k: task[k] for k in fields}
+    return (last.get("snapshot") == snapshot(task)
             and last["at"] == task["updated_at"] and last["status"] == task["status"])
 
 
@@ -325,7 +409,7 @@ def scan(root, tid=None):
             if task != read_json(folder / "task.json"):
                 report["issues"].append(dict(id=folder.name, code="CHANGED_DURING_SCAN", detail="task.json"))
             if tid is not None:
-                report["revision"] = hashlib.sha256(encode(task).encode("utf-8")).hexdigest()
+                report["revision"] = revision(task)
             report["tasks"].append(task)
         except (OSError, ValueError, TypeError, OverflowError, RecursionError):
             report["issues"].append(dict(id=folder.name, code="INVALID_RECORD",
@@ -346,43 +430,11 @@ def compare_receipt(report, path):
     task = report["tasks"][0]
     expected = {k: task[k] for k in ("id", "status", "current", "next", "limits")}
     expected.update(revision=report["revision"], writer_stopped=True, pending_writes=False)
+    report["receipt_matched"] = True
     for k, v in expected.items():
         if type(receipt.get(k)) is not type(v) or receipt[k] != v:
+            report["receipt_matched"] = False
             report["issues"].append(dict(id=task["id"], code="RECEIPT_MISMATCH", detail=k))
-
-
-def summary(report, lang, handoff=False):
-    zh = lang == "zh"
-    out = [("# 工作交接" if zh else "# Handoff") if handoff else "# Grok Workspace",
-           report["checked_at"], ""]
-    for task in report["tasks"]:
-        out.append(f"## {task['id']} · {task['title']}")
-        labels = [("status", "状态", "Status"), ("owner", "负责人", "Owner"),
-                  ("recorder", "记录员", "Recorder"), ("next", "下一步", "Next"),
-                  ("check_at", "检查时间", "Check time"), ("current", "当前版本", "Current"),
-                  ("verified", "已验收版本", "Verified"), ("delivered", "交付版本", "Delivered")]
-        if handoff:
-            labels += [("request", "初始要求", "Initial request"), ("limits", "权限边界", "Limits"),
-                       ("work_stop", "工作停点", "Work checkpoint"),
-                       ("record_stop", "记录停点", "Archive checkpoint")]
-        for k, cn, en in labels:
-            out.append(f"- {cn if zh else en} · {task[k] or '—'}")
-        if handoff:
-            out.append(f"- Revision · {report['revision']}")
-            out.append("\n### " + ("各版原件" if zh else "Originals"))
-            for item in task["artifacts"]:
-                out.append(f"- tasks/{task['id']}/artifacts/{item['version']}/{item['name']}"
-                           f" · {item['author']} · SHA-256 {item['sha256']}")
-            out.append("\n### " + ("历史记录" if zh else "History"))
-            for item in task["log"]:
-                out.append(f"- {item['at']} · {item['status']} · {item['note']}")
-        out.append("")
-    out.append(("待核对" if zh else "Findings") + f" · {len(report['issues'])}")
-    for item in report["issues"]:
-        out.append(f"- {item['id']} · {item['code']} · {item['detail']}")
-    out.append("\n" + ("仅核对已登记的文件和状态。接手前请核对停写、在途动作及授权。"
-                       if zh else "File records only. Verify writer release, pending actions and permissions."))
-    return "\n".join(out)
 
 
 def parser():
@@ -393,6 +445,7 @@ def parser():
         ("init", "Create a private workspace in an empty directory"),
         ("add", "Open a planned task"), ("update", "Record a change with a note"),
         ("archive", "Preserve a new version without selecting it"),
+        ("takeover", "Recheck a frozen task and transfer writing after authorization"),
         ("check", "Verify task records, deadlines and file digests"),
         ("handoff", "Inspect one task and print a handoff with its history"),
         ("status", "Print a snapshot or render an offline dashboard"),
@@ -400,6 +453,7 @@ def parser():
         sub = actions.add_parser(name, help=help_text)
         sub.add_argument("--root", required=True, type=Path, help="Private workspace, outside this package")
         sub.add_argument("--lang", choices=["en", "zh"], default="en")
+        sub.add_argument("--tz", default="UTC", type=offset, help="Display UTC or a fixed offset, e.g. +08:00")
         output = sub.add_mutually_exclusive_group()
         output.add_argument("--json", action="store_true")
         if name == "handoff":
@@ -407,7 +461,7 @@ def parser():
         if name == "status":
             output.add_argument("--save-board", type=Path, help="Create a new .html file at workspace root")
             output.add_argument("--html", action="store_true", help="Print an offline HTML snapshot")
-        if name in ("add", "update", "archive", "handoff"):
+        if name in ("add", "update", "archive", "handoff", "takeover"):
             sub.add_argument("id")
         if name == "add":
             for field in TEXT:
@@ -415,8 +469,17 @@ def parser():
                     sub.add_argument("--limits", default="Draft only. No external actions.")
                 else:
                     sub.add_argument("--" + field, required=True)
+        if name in ("update", "archive", "takeover"):
+            note = sub.add_mutually_exclusive_group(required=name != "archive")
+            note.add_argument("--note", help="Decision, change or receipt")
+            note.add_argument("--note-file", type=Path, help="Read a one-line UTF-8 note from a private file")
+        if name == "takeover":
+            sub.add_argument("--receipt", type=Path, required=True)
+            sub.add_argument("--owner", required=True)
+            sub.add_argument("--recorder", required=True)
         if name == "update":
-            sub.add_argument("--note", required=True, help="Decision, change or receipt")
+            sub.add_argument("--reject", metavar="VERSION", help="Exclude a previously archived draft")
+            sub.add_argument("--freeze", action="store_true", help="Stop tool writes until a checked takeover")
             sub.add_argument("--status", choices=STATES)
             for field in ("next", "owner", "recorder", "limits") + FIELDS:
                 sub.add_argument("--" + field.replace("_", "-"))
@@ -424,11 +487,20 @@ def parser():
             sub.add_argument("source", type=Path)
             sub.add_argument("--version", required=True)
             sub.add_argument("--author", required=True)
+            sub.add_argument("--rejected", action="store_true", help="Keep an excluded draft with a reason")
     return main
 
 
 def main():
-    args = parser().parse_args()
+    argv = sys.argv[1:]
+    # argparse treats a negative HH:MM value as a new option.
+    for i, value in enumerate(argv[:-1]):
+        if value == "--tz" and re.fullmatch(r"-[0-9]{2}:[0-9]{2}", argv[i + 1]):
+            argv[i:i+2] = ["--tz=" + argv[i + 1]]
+            break
+    args = parser().parse_args(argv)
+    if getattr(args, "note_file", None):
+        args.note = label(physical(args.note_file).read_text(encoding="utf-8-sig").rstrip("\n"))
     root = workspace(args.root, args.cmd == "init")
     if args.cmd in ("status", "check", "handoff"):
         report = scan(root, getattr(args, "id", None))
@@ -441,8 +513,11 @@ def main():
                         task.pop(field, None)
             print(encode(report), end="")
         elif args.cmd == "status" and (args.html or args.save_board):
-            from board import render
-            page = render(report, args.lang)
+            if __package__:
+                from .board import render
+            else:
+                from board import render
+            page = render(board_data(report, args.tz), args.lang)
             if args.save_board:
                 name = filename(str(args.save_board))
                 if args.save_board.suffix.lower() != ".html":
@@ -452,7 +527,7 @@ def main():
             else:
                 print(page)
         else:
-            print(summary(report, args.lang, args.cmd == "handoff"))
+            print(summary(report, args.lang, args.cmd == "handoff", args.tz))
         return int(bool(report["issues"]))
     if args.cmd == "init":
         response = {"workspace": FORMAT, "ready": True}
@@ -462,13 +537,29 @@ def main():
             if args.cmd == "add":
                 task = create(root, args.id, **{k: getattr(args, k) for k in TEXT})
             elif args.cmd == "archive":
-                task = archive(folder, args.source, args.version, args.author)
+                task = archive(folder, args.source, args.version, args.author, args.note, args.rejected)
+            elif args.cmd == "takeover":
+                task = takeover(folder, args)
             else:
                 task = update(folder, args)
             response = {"id": task["id"], "status": task["status"], "updated_at": task["updated_at"]}
+            if "frozen" in task:
+                response["frozen"] = task["frozen"]
             if args.cmd == "archive":
                 response.update(task["artifacts"][-1])
-    print(encode(response) if args.json else "OK · " + " · ".join(map(str, response.values())))
+    if args.json:
+        print(encode(response), end="")
+    else:
+        for k in ("updated_at", "at"):
+            if k in response:
+                response[k] = stamp(response[k], args.tz)
+        if "status" in response:
+            response["status"] = status_label(response["status"], args.lang)
+        if response.get("rejected"):
+            response["rejected"] = "已否决" if args.lang == "zh" else "Rejected"
+        if "frozen" in response:
+            response["frozen"] = freeze_label(response["frozen"], args.lang)
+        print(("成功" if args.lang == "zh" else "OK") + " · " + " · ".join(map(str, response.values())))
     return 0
 
 
