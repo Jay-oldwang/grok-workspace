@@ -32,11 +32,17 @@ Open `board.html` in the private directory. Use a new filename for each snapshot
 ## Write rules
 
 - `init` accepts a new directory, an empty directory or an existing workspace marked with this format. Repeating it preserves existing files. The optional roster in `team.json` starts empty. Use `inbox/` for authorized submissions and `knowledge/` for reusable lessons.
-- `add` creates `tasks/<id>/task.json`. `update` changes only the named fields and takes a note with the source or receipt. Change roles with `--owner` and `--recorder` after confirming the previous writer has stopped. Keep one recorder per task. Others deliver separate files. The `.writing` marker serializes writes through this tool. It does not authenticate the writer.
+- `add` creates `tasks/<id>/task.json`. `update` changes only the named fields and takes a note with the source or receipt. Changing the owner or recorder requires `takeover`. Keep one recorder per task. Others deliver separate files. The `.writing` marker serializes writes through this tool. It does not authenticate the writer.
 - Add an optional note to `archive` explaining why a draft was kept or rejected. Both `update` and `takeover` require a note. Choose either `--note` or `--note-file`. The latter reads one UTF-8 line from a private file and keeps the note out of shell history. It still goes into the task log.
 - `archive` saves one file per version under `tasks/<id>/artifacts/<version>/` and compares SHA-256 digests of source and copy. Use separate labels or bundle several files together. Keep originals and never reuse version labels. IDs and versions take 1–64 ASCII letters, digits, underscores or hyphens, starting with a letter or digit. Use regular files and avoid links, junctions and hidden files.
 - `--current` selects a version. A draft can enter `review` with only this selection. Set `--verified` after the owner checks it internally and `--delivered` after actual delivery to the user. Record user approval separately. Archiving alone selects nothing. Refill both checkpoints when changing the selection. Use a single `-` to clear a version, check time or checkpoint. `done` requires matching versions, file integrity and both checkpoints. Verify real-world decisions, permission and delivery separately.
 - `planned → assigned → accepted → working → review → done` covers planning through delivery. Use `blocked` for a blocker, `paused` for a hold and `cancelled` for cancellation. Record only evidenced events. Set a check time with a time zone for `assigned`, `accepted` and `working`. Checks run on invocation only.
+
+### Track missing replies
+
+Pause affected actions as soon as a change or stop request arrives. Record the roles still owing a reply with `update … --awaiting "Editor, reviewer" --note "Time changed. Both notified."`. Shorten the list as confirmations arrive. Use `--awaiting -` with evidence once everyone has replied. The list survives takeover. Outstanding replies trigger `AWAITING_ACK` and prevent closing the task. Clearing the list leaves a pause in force. Keep private messages out of this field.
+
+Use `check` or the board to spot missed replies and check times. Ask the original owner and record the next checkpoint. `--check-at -` clears a deadline. Active work still needs a time. The tool does not send messages or wake Bots.
 
 ### Exclude a rejected draft
 
@@ -60,7 +66,15 @@ python tools/workspace.py handoff NIGHT-01 --root ../my-private-work --receipt .
 
 `handoff --receipt` reports a match or mismatch without changing the task. In JSON, `receipt_matched` describes the field comparison only. Resolve other findings even if it matches. A record change invalidates the previous readback.
 
-**Only after separate authorization**, if D will hold both roles, run `python tools/workspace.py takeover NIGHT-01 --root ../my-private-work --receipt ../my-private-work/readback.json --owner D --recorder D --note "D authorized to take over"`. This rechecks the readback and file integrity, changes roles and lifts the write freeze. It preserves the task status, both checkpoints and limits. Paused tasks stay paused. The tool cannot verify identity or grant permission.
+**Only after separate authorization**, if D will hold both roles, run `python tools/workspace.py takeover NIGHT-01 --root ../my-private-work --receipt ../my-private-work/readback.json --owner D --recorder D --note "D authorized to take over"`. This rechecks the readback and file integrity, changes roles and lifts the write freeze. It preserves the task status, outstanding replies and limits. Paused tasks stay paused. The tool cannot verify identity or grant permission.
+
+**Writing after a transfer**　Copy `--writer` and its value from the takeover output (JSON field `writer`). Include it with every subsequent `update` and `archive` for this task. Replace `WRITER` below with that value.
+
+`python tools/workspace.py update NIGHT-01 --root ../my-private-work --writer WRITER --work-stop "D read v3. Verification pending" --record-stop "D reopened the original" --note "Handoff checked"`
+
+Previous checkpoints stay in history. Enter both new checkpoints after taking over. Until then `handoff` reports `MISSING_CHECKPOINT`. Closed tasks retain their closing notes until reopened. Each takeover rotates the reference. If it is missing or outdated, stop and confirm the current recorder and handoff result. This prevents accidental writes but cannot prove identity. Leave the reference off dashboards.
+
+**Upgrading**　Back up first and upgrade all writers together. Older tasks retain their existing workflow until the first takeover with this version. For previously transferred tasks, freeze and complete a checked takeover before starting another round to enable the new protection.
 
 Use `handoff --help` or `takeover --help` for the eight receipt fields. In `handoff --json`, read the first five from `tasks[0]` and `revision` from the top level. Independently check the two writer flags.
 
@@ -70,6 +84,7 @@ Use `handoff --help` or `takeover --help` for the eight receipt fields. In `hand
 
 | Finding | Response |
 |---|---|
+| `USE_TAKEOVER`, `STALE_WRITER`, `FROZEN` | Check the roles, freeze and current writer reference before retrying. |
 | `OVERDUE`, `NO_RECEIPT`, `NO_START`, `NO_CHECK_TIME` | Check the deadline, acceptance and start evidence with the owner before reassigning. |
 | `MISSING_FOLDER`, `MISSING_FILE`, `HASH_MISMATCH`, `UNINDEXED` | Preserve evidence and investigate a missing, changed or unregistered copy. |
 | `NO_CURRENT`, `UNKNOWN_VERSION`, `REJECTED_VERSION`, `MISSING_CHECKPOINT`, `NO_SELECTION`, `VERSION_MISMATCH`, `RECEIPT_MISMATCH` | Verify the selected version, both checkpoints and the latest readback. |

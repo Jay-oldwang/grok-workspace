@@ -29,8 +29,9 @@ _FIELDS = {
     "frozen": ("CLI writes", "工具写入"),
 }
 _ISSUES = {
-    "NO_CHECK_TIME": ("Missing check time", "未设置下次核验时间"),
-    "OVERDUE": ("Check overdue", "已到核验时间"),
+    "AWAITING_ACK": ("Follow up with the original participants", "请向原成员核实回执"),
+    "NO_CHECK_TIME": ("Set the next check time and zone", "请补下次核验时间和时区"),
+    "OVERDUE": ("Check with the owner before reassigning", "已到核验时间，先查原负责人，避免重复派工"),
     "NO_RECEIPT": ("No acceptance recorded", "未记录接单回执"),
     "NO_START": ("No start recorded", "未记录实际开工"),
     "MISSING_FOLDER": ("Missing folder", "缺少目录"),
@@ -109,6 +110,8 @@ def issue_detail(issue, lang):
 
 def _history_note(item, legacy, lang):
     note = item["note"]
+    if "takeover_from" in item:
+        return ("接管记录 · " if lang == "zh" else "Takeover · ") + note
     if "rejected" in item:
         return ("已否决 " if lang == "zh" else "Rejected ") + item["rejected"] + " · " + note
     archive = item.get("archive")
@@ -142,6 +145,13 @@ def summary(report, lang, handoff=False, tz="UTC"):
                 match = data["receipt_matched"]
                 out.append("- " + (("交接回执 · 匹配" if match else "交接回执 · 不匹配") if zh else
                                    ("Receipt · matched" if match else "Receipt · mismatch")))
+            for idx in range(len(task["log"]) - 1, 0, -1):
+                if "takeover_from" in task["log"][idx]:
+                    prev = task["log"][idx - 1].get("snapshot")
+                    if isinstance(prev, dict):
+                        out.append("- " + ("上次交班时的工作和记录停点" if zh else "Previous handoff checkpoints")
+                                   + f" · {prev.get('work_stop') or '—'} / {prev.get('record_stop') or '—'}")
+                    break
             out.append("\n### " + ("各版原件" if zh else "Originals"))
             legacy = set()
             for item in task["artifacts"]:

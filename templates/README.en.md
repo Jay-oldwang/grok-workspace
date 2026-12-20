@@ -16,6 +16,7 @@ Without Python, save one Markdown file per task ID in a private folder. Start wi
 
 ## Append-only notes
 [Time] [From] [assignment, acceptance, start, report or change] [evidence location] [impact and reasoning]
+Change or stop order · affected version and scope / confirmed and missing replies / pending actions / next check and owner / reply in original channel
 
 ## Versions and delivery
 [Version] [author] [full original location] [purpose or rejection reason] [reopened by and when]

@@ -1,6 +1,6 @@
 # Grok Workspace
 
-[简体中文](README.md) · **English**　|　[Quick start](#quick-start) · [Handoff example](examples/README.en.md) · [Team dashboard](workflows/dashboard.en.md) · [Tools](tools/README.en.md) · [v1.0.2](https://github.com/Jay-oldwang/grok-workspace/releases/tag/v1.0.2) · [MIT](LICENSE)
+[简体中文](README.md) · **English**　|　[Quick start](#quick-start) · [Handoff example](examples/README.en.md) · [Team dashboard](workflows/dashboard.en.md) · [Tools](tools/README.en.md) · [v1.1.0](https://github.com/Jay-oldwang/grok-workspace/releases/tag/v1.1.0) · [MIT](LICENSE)
 
 **A shared record for your Grok Bot team. Change a request in any Bot’s chat. The next person can find the decision, the exact draft you received and the limits that still apply.**
 
@@ -18,30 +18,20 @@ Grok Workspace is an independent community project. It combines English and Chin
 
 ## Quick start
 
-**1. Send this to your primary Bot.** This first step asks for a plan only.
+**Send this to your primary Bot to get a plan.** You can start without creating a team or installing tools.
 
 ```text
-Read the English onboarding guide and relevant role cards for Grok Workspace v1.0.2.
-https://github.com/Jay-oldwang/grok-workspace/blob/v1.0.2/AGENTS.en.md
+Read the Grok Workspace v1.1.0 onboarding guide and relevant role cards. Reply in English.
+https://github.com/Jay-oldwang/grok-workspace/blob/v1.1.0/AGENTS.en.md
 
-Keep my existing Bots and working habits. Using only what I have allowed you to see, propose the simplest setup. Who owns the result? Who records it? Where will files live? How will a change in a private chat reach the right people? Who checks for missing replies? Let a single Bot handle small jobs.
+Keep my existing Bots and working habits. Use only what I allow you to see. Propose a simple plan I can approve as written. Handle small jobs yourself. For specialist work, name who assigns and reviews the work, who keeps the record, where originals will live and who can see them. Explain how you will handle private changes, stop orders and missed replies. Ask only what affects the plan. Flag anything you cannot read.
 
-Ask only questions that affect the plan. Do not write files, change memory, message other Bots, create members or schedule anything yet. If you cannot read the guide, tell me and wait for the files.
+Give me the plan first. Wait for me to approve the scope before contacting participants or applying changes. Verify the result and tell me what took effect and what remains unconfirmed. Require explicit permission to write files, change memory, create Bots, create or edit Pages, schedule routines or send anything externally.
 ```
 
-If GitHub is unavailable to your Bot, [download the ZIP](https://github.com/Jay-oldwang/grok-workspace/archive/refs/tags/v1.0.2.zip), extract it and attach [AGENTS.en.md](AGENTS.en.md), [role cards](roles/README.en.md) and the [workflow](workflows/README.en.md). Keep your own data out of this repository.
+**Just looking?** Keep the opening line and link. Replace the rest with “Show me the stargazing handoff in this chat only. Read all three drafts and tell me which one to use, why another was rejected and what I still need to decide.” [See the example](examples/README.en.md). No saved files or settings changes are needed.
 
-**2. Choose where records will live and what to enable.** For a text-only preview, send this to the same Bot.
-
-```text
-For now, work in this chat only. Open examples/README.en.md and the three fictional drafts in that release. Make one task page using templates/README.en.md. Tell me the correct time, the draft to use, why the second draft was rejected and what I need to decide next. Identify any file you could not open. Change nothing and send nothing externally.
-```
-
-**3. Start real work.** After reviewing the plan, replace the brackets with your choices. You can use plain text and skip the scripts entirely.
-
-```text
-I approve [roles and scope] from the plan. Only [existing participants] may work on [task]. Have [recorder] write to [designated private directory]. Save the goal, assignments, limits and check-in time. Reopen that record before starting. Share important changes only with affected, authorized participants. Keep each draft and check the exact version being delivered. Hold any unapproved action. Do not create Bots, send externally or schedule routines.
-```
+If the Bot cannot reach GitHub, [download the ZIP](https://github.com/Jay-oldwang/grok-workspace/archive/refs/tags/v1.1.0.zip), extract it and attach [AGENTS.en.md](AGENTS.en.md), [role cards](roles/README.en.md) and the [workflow](workflows/README.en.md). For the preview, include the example and drafts from `examples/`.
 
 ## Pick what you need
 
@@ -65,7 +55,7 @@ The demo saves all three notices and prints the submitted version, two handoff n
 
 ## Scope and limits
 
-- **Choose your storage.** Keep live data outside the source folder. Other Bots on the shared cloud computer may see the same files. For cross-account transfers, authorize private storage separately and verify the recipient can open the originals. This project has no built-in sync service.
+- **Individual memory and shared records.** Bots may remember different things. With permission, the coordinator can retain working preferences and specialists can keep lessons from their work. Use the shared record and originals for handoffs. Choose your own storage. Keep live data outside the source folder. Other Bots on the shared cloud computer may see the same files. For cross-account transfers, authorize private storage separately and verify the recipient can open the originals. This project has no built-in sync service.
 - **Follow-up needs a trigger.** Ask for replies and check with the original owner before reassigning. Scripts check records only when invoked. Unattended follow-up needs a separately configured routine or event and consumes usage. Static boards show the last check.
 - **Evidence matters.** The tools check files and recorded state. They cannot prove a Bot is running or a user has read or approved a delivery. The stargazing scenario is fictional. In one live v1.0.0 Grok Bot trial, a successor recovered the selected draft and the checker flagged a same-size edit and a stale receipt. In a v1.0.1 follow-up, the CLI blocked selection of a rejected draft and both write attempts on a frozen task. A second Bot verified the receipt and completed the revision. The v1.0.2 [guide](tools/README.en.md) and CLI help clarify receipt fields and the freeze indicator.
 

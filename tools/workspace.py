@@ -14,13 +14,14 @@ import stat
 import unicodedata
 import sys
 import tempfile
+from uuid import uuid4
 
 if __package__:
     from .display import board_data, freeze_label, offset, stamp, status_label, summary
 else:
     from display import board_data, freeze_label, offset, stamp, status_label, summary
 
-VERSION = "1.0.2"
+VERSION = "1.1.0"
 SOURCE = Path(__file__).resolve().parents[1]
 MARKER = ".grok-workspace"
 FORMAT = "grok-workspace/1"
@@ -137,8 +138,8 @@ def locked(root):
 
 def snapshot(task):
     fields = ("owner", "recorder", "next", "limits") + FIELDS
-    if "frozen" in task:
-        fields += ("frozen",)
+    # Older records keep their original revision until a real transfer.
+    fields += tuple(k for k in ("frozen", "writer", "awaiting") if k in task)
     values = {k: task[k] for k in fields}
     rejected = [v["version"] for v in task["artifacts"] if v.get("rejected")]
     if rejected:
@@ -187,6 +188,10 @@ def load_task(folder):
         raise ValueError("Task identity or status")
     if type(task.get("frozen", False)) is not bool:
         raise ValueError("Invalid freeze state")
+    if task.get("awaiting", "") != "":
+        label(task["awaiting"])
+    if "writer" in task and not re.fullmatch(r"[0-9a-f]{16}", label(task["writer"])):
+        raise ValueError("Invalid writer reference")
     for k in TEXT:
         label(task.get(k))
     for k in FIELDS:
@@ -225,18 +230,20 @@ def load_task(folder):
     return task
 
 
-def writable(folder):
+def writable(folder, writer):
     task = load_task(folder)
     if not consistent(task):
         raise ValueError("LOG_MISMATCH. Reconcile the record before writing")
     if task.get("frozen"):
         raise ValueError("FROZEN. Confirm a handoff before takeover")
+    if writer != task.get("writer"):
+        raise ValueError("STALE_WRITER. Stop and confirm the current recorder and takeover receipt")
     return task
 
 
-def archive(folder, source, version, author, note=None, rejected=False):
+def archive(folder, source, version, author, note=None, rejected=False, writer=None):
     """Keep partial copies visible after failure. Never reuse a version directory."""
-    task = writable(folder)
+    task = writable(folder, writer)
     if rejected and note is None:
         raise ValueError("A rejected draft needs a reason in --note or --note-file")
     if note is not None:
@@ -267,9 +274,14 @@ def archive(folder, source, version, author, note=None, rejected=False):
 
 
 def update(folder, args):
-    task = writable(folder)
+    task = writable(folder, args.writer)
+    for role in ("owner", "recorder"):
+        name = getattr(args, role, None)
+        if name is not None and label(name) != task[role]:
+            raise ValueError("USE_TAKEOVER. Freeze and verify the handoff before changing roles")
     versions = {item["version"] for item in task["artifacts"]}
-    if args.current is not None and args.current != task["current"]:
+    if ((args.current is not None and args.current != task["current"]) or
+            (task["status"] == "done" and args.status and args.status != "done")):
         task["work_stop"] = task["record_stop"] = ""
     if args.check_at and args.check_at != "-":
         time_value(args.check_at)
@@ -279,6 +291,8 @@ def update(folder, args):
             if k in ("current", "verified", "delivered") and value != "-" and value not in versions:
                 raise ValueError("Unknown version. Archive the file first")
             task[k] = "" if k in FIELDS and value == "-" else label(value)
+    if args.awaiting is not None:
+        task["awaiting"] = "" if args.awaiting == "-" else label(args.awaiting)
     if args.reject is not None:
         if args.reject not in versions:
             raise ValueError("Unknown version. Archive the file first")
@@ -307,7 +321,7 @@ def require_handoff(folder, task, receipt=None):
         compare_receipt(report, receipt)
     # Delayed work still needs a safe handoff. Leave its reminders visible.
     blocking = [i["code"] for i in report["issues"]
-                if i["code"] not in ("NO_CHECK_TIME", "OVERDUE", "NO_RECEIPT", "NO_START")]
+                if i["code"] not in ("NO_CHECK_TIME", "OVERDUE", "NO_RECEIPT", "NO_START", "AWAITING_ACK")]
     if blocking:
         raise ValueError("Cannot hand off. Check " + ", ".join(blocking))
 
@@ -320,7 +334,11 @@ def takeover(folder, args):
         raise ValueError("No frozen handoff to take over")
     require_handoff(folder, task, args.receipt)
     previous = revision(task)
-    task.update(owner=label(args.owner), recorder=label(args.recorder), frozen=False)
+    # This non-secret marker retires stale commands, even on reassignment to the same Bot.
+    task.update(owner=label(args.owner), recorder=label(args.recorder), frozen=False,
+                writer=uuid4().hex[:16])
+    if task["status"] != "done":
+        task["work_stop"] = task["record_stop"] = ""
     save(folder, task, args.note, takeover_from=previous)
     return task
 
@@ -336,6 +354,8 @@ def inspect_task(folder, task, report, handoff=False):
 
     state = task["status"]
     check = task["check_at"]
+    if task.get("awaiting"):
+        warn("AWAITING_ACK", task["awaiting"])
     if state in ACTIVE and not check:
         warn("NO_CHECK_TIME", state)
     if check and state in ACTIVE and time_value(check) <= time_value(report["checked_at"]):
@@ -444,7 +464,9 @@ of a fresh handoff --json. Confirm the writer stopped and no writes are pending.
 Use true and false respectively only after checking. A freeze is a CLI guard.
 从最新 handoff --json 的 tasks[0] 取前五项，顶层取 revision。
 核实原人已停写且无在途写入后，末两项才填 true、false，未知填 null。
-冻结仅限制工具写入。交接回执匹配不授予权限。"""
+冻结仅限制工具写入。交接回执匹配不授予权限。
+After takeover, pass its --writer value to update and archive.
+接管后，更新和归档均须携带本次交接返回的 --writer 标识。"""
 
 
 def parser():
@@ -480,6 +502,8 @@ def parser():
                     sub.add_argument("--limits", default="Draft only. No external actions.")
                 else:
                     sub.add_argument("--" + field, required=True)
+        if name in ("update", "archive"):
+            sub.add_argument("--writer", help="After takeover, use the writer reference it returned")
         if name in ("update", "archive", "takeover"):
             note = sub.add_mutually_exclusive_group(required=name != "archive")
             note.add_argument("--note", help="Decision, change or receipt")
@@ -489,10 +513,13 @@ def parser():
             sub.add_argument("--owner", required=True)
             sub.add_argument("--recorder", required=True)
         if name == "update":
+            sub.add_argument("--awaiting", help="Roles still owing a reply. Use - to clear after confirmation")
             sub.add_argument("--reject", metavar="VERSION", help="Exclude a previously archived draft")
             sub.add_argument("--freeze", action="store_true", help="Stop tool writes until a checked takeover")
             sub.add_argument("--status", choices=STATES)
-            for field in ("next", "owner", "recorder", "limits") + FIELDS:
+            for role in ("owner", "recorder"):
+                sub.add_argument("--" + role, help="Assert unchanged role. Use takeover for a change")
+            for field in ("next", "limits") + FIELDS:
                 sub.add_argument("--" + field.replace("_", "-"))
         if name == "archive":
             sub.add_argument("source", type=Path)
@@ -520,7 +547,7 @@ def main():
         if args.json:
             if args.cmd != "handoff":
                 for task in report["tasks"]:
-                    for field in ("log", "request", "limits", "work_stop", "record_stop"):
+                    for field in ("log", "request", "limits", "work_stop", "record_stop", "writer"):
                         task.pop(field, None)
             print(encode(report), end="")
         elif args.cmd == "status" and (args.html or args.save_board):
@@ -548,7 +575,7 @@ def main():
             if args.cmd == "add":
                 task = create(root, args.id, **{k: getattr(args, k) for k in TEXT})
             elif args.cmd == "archive":
-                task = archive(folder, args.source, args.version, args.author, args.note, args.rejected)
+                task = archive(folder, args.source, args.version, args.author, args.note, args.rejected, args.writer)
             elif args.cmd == "takeover":
                 task = takeover(folder, args)
             else:
@@ -556,6 +583,10 @@ def main():
             response = {"id": task["id"], "status": task["status"], "updated_at": task["updated_at"]}
             if "frozen" in task:
                 response["frozen"] = task["frozen"]
+            if args.cmd == "takeover":
+                response["writer"] = task["writer"]
+                if task.get("awaiting"):
+                    response["awaiting"] = task["awaiting"]
             if args.cmd == "archive":
                 response.update(task["artifacts"][-1])
     if args.json:
@@ -566,6 +597,8 @@ def main():
                 response[k] = stamp(response[k], args.tz)
         if "status" in response:
             response["status"] = status_label(response["status"], args.lang)
+        if "writer" in response:
+            response["writer"] = "--writer " + response["writer"]
         if response.get("rejected"):
             response["rejected"] = "已否决" if args.lang == "zh" else "Rejected"
         if "frozen" in response:

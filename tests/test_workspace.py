@@ -288,7 +288,10 @@ class WorkspaceTests(unittest.TestCase):
         self.assertFalse(new["frozen"])
         self.assertEqual(new["log"][-1]["takeover_from"], json.loads(path.read_bytes())["revision"])
         self.assertFalse(json.loads(self.cli(*args, "--json", codes=(1,)))["receipt_matched"])
-        self.cli("update", "T01", "--note", "Stop again", "--freeze")
+        self.assertEqual(new["work_stop"], "")
+        self.assertEqual(new["record_stop"], "")
+        self.cli("update", "T01", "--writer", new["writer"], "--note", "Stop again",
+                 "--work-stop", "Paused", "--record-stop", "Stopped", "--freeze")
         self.transfer(path, codes=(2,))
 
     def test_takeover_rechecks_artifact_and_pending_writes(self):
@@ -363,6 +366,78 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn("No restart", html)
         self.cli("status", "--tz", "+08:60", codes=(2,))
         self.assertEqual(original, self.record.read_bytes())
+
+    def test_only_takeover_can_replace_roles(self):
+        self.create_archive()
+        before = self.record.read_bytes()
+        for role in ("--owner", "--recorder"):
+            self.cli("update", "T01", role, "Other", "--note", "Try", codes=(2,))
+        self.assertEqual(before, self.record.read_bytes())
+        self.cli("update", "T01", "--owner", "A", "--recorder", "C", "--note", "Unchanged")
+
+    def test_stale_commands_across_two_handovers(self):
+        path = self.freeze()
+        first = json.loads(self.cli("takeover", "T01", "--receipt", path, "--owner", "D",
+                                    "--recorder", "D", "--note", "Transfer", "--json"))["writer"]
+        before = self.record.read_bytes()
+        self.cli("update", "T01", "--note", "Old command", codes=(2,))
+        self.archive("v2", codes=(2,))
+        self.assertFalse((self.copy.parent.parent / "v2").exists())
+        self.assertEqual(before, self.record.read_bytes())
+        self.assertNotIn(first, self.cli("status", "--html"))
+        self.assertNotIn(first, self.cli("status", "--json"))
+        text = self.cli("handoff", "T01", codes=(1,))
+        self.assertIn("Previous handoff checkpoints · No restart / Stopped", text)
+        self.assertIn("MISSING_CHECKPOINT", text)
+        self.cli("archive", "T01", self.source, "--author", "D", "--version", "v2",
+                 "--writer", first)
+        self.cli("update", "T01", "--writer", first, "--note", "Ready",
+                 "--work-stop", "Still paused", "--record-stop", "Released", "--freeze")
+        report = json.loads(self.cli("handoff", "T01", "--json"))
+        rec = json.loads(path.read_bytes())
+        rec["revision"] = report["revision"]
+        path.write_text(json.dumps(rec), encoding="utf-8")
+        self.transfer(path)
+        second = json.loads(self.record.read_bytes())["writer"]
+        self.assertNotEqual(first, second)
+        before = self.record.read_bytes()
+        self.cli("update", "T01", "--writer", first, "--note", "Retired", codes=(2,))
+        self.cli("archive", "T01", self.source, "--author", "A", "--version", "v3",
+                 "--writer", first, codes=(2,))
+        self.assertEqual(before, self.record.read_bytes())
+        self.cli("update", "T01", "--writer", second, "--note", "Paused")
+
+    def test_pending_reply_survives_pause_and_transfer(self):
+        self.create_archive()
+        self.cli("update", "T01", "--note", "Stop", "--current", "v1", "--status", "paused",
+                 "--work-stop", "Wait", "--record-stop", "Stopped", "--awaiting", "Editor <E>", "--freeze")
+        report = json.loads(self.cli("handoff", "T01", "--json", codes=(1,)))
+        self.assertEqual([i["code"] for i in report["issues"]], ["AWAITING_ACK"])
+        html = self.cli("status", "--html", "--lang", "zh", codes=(1,))
+        self.assertIn("待确认 · Editor &lt;E&gt;", html)
+        self.assertNotIn("Editor <E>", html)
+        data = {k: report["tasks"][0][k] for k in ("id", "status", "current", "next", "limits")}
+        data.update(revision=report["revision"], writer_stopped=True, pending_writes=False)
+        r = self.work / "ack.json"
+        r.write_text(json.dumps(data), encoding="utf-8")
+        self.transfer(r)
+        task = json.loads(self.record.read_bytes())
+        self.assertEqual((task["awaiting"], task["status"]), ("Editor <E>", "paused"))
+        self.assertIn("AWAITING_ACK", self.cli("check", codes=(1,)))
+        self.cli("update", "T01", "--writer", task["writer"], "--note", "Stop confirmed", "--awaiting", "-")
+        self.cli("check")
+        self.assertEqual(json.loads(self.record.read_bytes())["status"], "paused")
+
+    def test_pending_ack_blocks_close_even_when_versions_match(self):
+        self.create_archive()
+        self.cli("update", "T01", "--status", "review", "--next", "Read",
+                 "--note", "Pending", "--awaiting", "Editor", "--current", "v1",
+                 "--work-stop", "Ready", "--record-stop", "Recorded")
+        args = ("update", "T01", "--note", "Check", "--status", "done",
+                "--verified", "v1", "--delivered", "v1")
+        self.cli(*args, codes=(2,))
+        self.cli(*args, "--awaiting", "-")
+        self.cli("check")
 
 if __name__ == "__main__":
     unittest.main()

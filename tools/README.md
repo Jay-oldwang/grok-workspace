@@ -32,11 +32,17 @@ python tools/workspace.py handoff NIGHT-01 --root ../my-private-work --lang zh
 ## 写入规则
 
 - `init` 仅接受新目录、空目录或已标记的同格式工作库。重复运行保留原文件。`team.json` 是可选的成员清单，默认空。`inbox/` 放获准共享的待收材料，`knowledge/` 放可复用的经验。
-- `add` 建立 `tasks/<id>/task.json`。`update` 只改变指定字段，每次附一条备注说明来源或回执。用 `--owner`、`--recorder` 记岗位变化。工具不会验证操作人身份，交接前先确认旧人停写。一次任务由一人记，其他人分别交件。写入期间独占标记 `.writing` 防止本工具并发写入。
+- `add` 建立 `tasks/<id>/task.json`。`update` 只改变指定字段，每次附一条备注说明来源或回执。普通更新不能改负责人或记录员，换岗请用 `takeover`。工具不会验证操作人身份，交接前先确认旧人停写。一次任务由一人记，其他人分别交件。写入期间独占标记 `.writing` 防止本工具并发写入。
 - `archive` 可选填备注说明保留或否决的理由，`update` 和 `takeover` 必须填写。用 `--note` 或 `--note-file` 二选一。后者读取私有目录里的 UTF-8 单行文本文件，可避免备注出现在命令历史中。备注仍会写入工作记录。
 - `archive` 每版复制一个文件到 `tasks/<id>/artifacts/<version>/`，校对源文件和副本 SHA-256。多件交付可用独立版本标签或打成一份归档。保留原件，不复用标签。编号和版本限 1–64 位英文字母、数字、下划线或连字符，首位为字母或数字。选用普通文件，工作目录内避免链接、联接点和隐藏文件。
 - `--current` 选择当前稿。进入 `review` 可以只选稿。负责人实际完成内部核验后才填 `--verified`，实际交给用户后才填 `--delivered`。用户批准另记，不能从前两项推断。仅归档不会自动选版。切换当前版时重新填写两个停点。用单个 `-` 清空版本、检查时间或停点字段。`done` 要求三版一致、文件校验通过、两个停点齐全。人工判断、批准和送达仍需另外核对。
 - `planned → assigned → accepted → working → review → done` 表示计划、已派、已接、已开工、送审、完成。`blocked` 受阻，`paused` 暂停，`cancelled` 取消。只登记有依据的状态。`assigned`、`accepted`、`working` 必须有带时区的回报点。工具只在调用时检查，不后台计时。
+
+### 谁还没确认
+
+私聊改要求或收到停令时，先停受影响的动作。用 `update … --awaiting "编辑、审核" --note "通知时间变更，等两人确认"` 标出欠回执的岗位。收到一人回报就更新剩余名单，全部确认后用 `--awaiting -` 并注明依据。名单随任务交接，未清时检查提示 `AWAITING_ACK`，不能标记完成。清空名单不会解除暂停。请勿写入私聊原文。
+
+可用 `check` 和看板找出漏回、逾期和缺少回报时间的任务。先向原人核实，记录新回报点。用 `--check-at -` 会清空时间，进行中的工作仍须给出下次核验时间。工具不发消息，也不会自行唤醒 Bot。
 
 ### 保留否决稿，防止误用
 
@@ -60,7 +66,15 @@ python tools/workspace.py handoff NIGHT-01 --root ../my-private-work --receipt .
 
 `handoff --receipt` 只读比对并显示是否匹配，JSON 中的 `receipt_matched` 表示字段比对结果。即使匹配也要处理其余异常。记录变化后须重新核对，旧回执失效。
 
-**另获接手授权后**，若 D 兼任两岗，可用 `python tools/workspace.py takeover NIGHT-01 --root ../my-private-work --receipt ../my-private-work/readback.json --owner D --recorder D --note "D 已获授权接手"`。工具复核回执和文件完整性，交接并解除写入冻结，保留任务状态、两个停点及权限边界。暂停的任务仍暂停。工具无法验证身份或授予权限。
+**另获接手授权后**，若 D 兼任两岗，可用 `python tools/workspace.py takeover NIGHT-01 --root ../my-private-work --receipt ../my-private-work/readback.json --owner D --recorder D --note "D 已获授权接手"`。工具复核回执和文件完整性，交接并解除写入冻结，保留任务状态、待确认名单及权限边界。暂停的任务仍暂停。工具无法验证身份或授予权限。
+
+**接手后怎么写**　复制 `takeover` 输出的 `--writer` 和后面的标识（JSON 取 `writer`），加到该任务此后的每条 `update` 和 `archive` 命令中。例如把下面的 `WRITER` 换成本次标识。
+
+`python tools/workspace.py update NIGHT-01 --root ../my-private-work --writer WRITER --work-stop "D 已读 v3，仍待核验" --record-stop "D 已回读原件" --note "接手核对完成"`
+
+接手后旧停点保留在历史里，请按实际进度重新填写两项。未补齐时 `handoff` 会提示 `MISSING_CHECKPOINT`。已完成任务保留结项停点，重新打开后再填。每次接管都会换标识，漏填或沿用旧值时停止写入，先查交班结果并核对当前记录员。标识只防误写，不验证身份，勿贴到工作台。
+
+**旧库升级**　先备份并统一所有写入端。旧任务首次用新版接管前仍按原方式记录。已有换岗的任务建议在下一轮开工前办理一次冻结和接管，启用交班标识。
 
 用 `handoff --help` 或 `takeover --help` 查看回执的八个字段。前五项取自 `handoff --json` 的 `tasks[0]`，`revision` 取自顶层。停写和在途两项须单独核实。
 
@@ -70,6 +84,7 @@ python tools/workspace.py handoff NIGHT-01 --root ../my-private-work --receipt .
 
 | 结果 | 如何处理 |
 |---|---|
+| `USE_TAKEOVER`、`STALE_WRITER`、`FROZEN` | 不要重试旧命令。核实岗位、冻结状态和本次交班标识。 |
 | `OVERDUE`、`NO_RECEIPT`、`NO_START`、`NO_CHECK_TIME` | 核对约定时间、接单或开工证据，询问原负责人，避免重复派工。 |
 | `MISSING_FOLDER`、`MISSING_FILE`、`HASH_MISMATCH`、`UNINDEXED` | 查清缺件、被改写原件或尚未登记的副本，保留现场。 |
 | `NO_CURRENT`、`UNKNOWN_VERSION`、`REJECTED_VERSION`、`MISSING_CHECKPOINT`、`NO_SELECTION`、`VERSION_MISMATCH`、`RECEIPT_MISMATCH` | 核实当前版本、两个停点和最新交接回执。 |

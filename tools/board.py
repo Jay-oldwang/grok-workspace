@@ -67,6 +67,7 @@ def render(report: dict, lang: str) -> str:
         return escape(str(value or "—"))
 
     tasks, issues = report["tasks"], report["issues"]
+    reviews = sum(task["status"] == "review" for task in tasks)
     blocked = sum(task["status"] == "blocked" for task in tasks)
     title = tr("Task board", "任务看板")
     headings = [tr("Task", "任务"), tr("Status", "状态"), tr("Owner", "负责人"),
@@ -78,11 +79,15 @@ def render(report: dict, lang: str) -> str:
         style = ' class="alert"' if status == "blocked" else ""
         label = status_label(status, lang)
         label += " · " + tr("CLI writes", "工具写入") + " · " + freeze_label(task.get("frozen", False), lang)
-        values = [label, task["owner"], task["current"], task["next"], task["check_at"]]
+        step = task["next"]
+        if task.get("awaiting"):
+            step = tr("Waiting for", "待确认") + " · " + task["awaiting"] + " / " + step
+        values = [label, task["owner"], task["current"], step, task["check_at"]]
         cells = "".join(f'<td><span class="label" aria-hidden="true">{h}</span>{text(v)}</td>'
                         for h, v in zip(headings[1:], values))
         info = (f'<small>{tr("Verified", "已核验")} · {text(task.get("verified"))}'
                 f' / {tr("Delivered", "已交付")} · {text(task.get("delivered"))}</small>')
+        info += f'<small>{tr("Recorder", "记录员")} · {text(task.get("recorder"))}</small>'
         if "work_stop" in task:
             info += (f'<small>{tr("Checkpoints", "停点")} · '
                      f'{int(bool(task["work_stop"])) + int(bool(task["record_stop"]))}/2 · '
@@ -106,6 +111,7 @@ def render(report: dict, lang: str) -> str:
 <div><small>{tr("Last checked", "最近核验")}</small><time>{text(report["checked_at"])}</time></div>
 </header><div class="stats">
 <div><strong>{len(tasks)}</strong>{tr("Tasks", "任务总数")}</div>
+<div><strong>{reviews}</strong>{tr("In review", "待审核")}</div>
 <div class="{'alert' if blocked else ''}"><strong>{blocked}</strong>{tr("Blocked", "受阻任务")}</div>
 <div class="{'alert' if issues else ''}"><strong>{len(issues)}</strong>{tr("Checks", "待核项")}</div>
 </div><h2>{tr("Needs attention", "待核项")}</h2>{checks}

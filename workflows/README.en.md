@@ -11,7 +11,7 @@ Send this to the owner, copying only authorized participants. If you cannot rela
 ```text
 [Task ID] Please deliver [output] against [acceptance criteria].
 Owner [name], recorder [name]. You may [scope]. Check before [action].
-Current version [location]. Report [result or blocker] at [time or milestone].
+Current version [location]. Report [result or blocker] by [time and zone]. [Name] will check.
 ```
 
 ## 2. Report what happened
@@ -31,11 +31,15 @@ Use `accepted` when someone takes the assignment, `working` once work begins and
 
 ## 3. Handle changes, stop orders and missing replies
 
-- **Private changes**. Tell only the people affected. Share the permitted minimum of task ID, change, applicable version and next step. Ask them to restate their part. Pause affected actions until confirmed. If the content is private, identify only the step that needs clarification.
-- **Stop orders**. Halt immediately, before updating records. Notify those affected through authorized channels. Check who has stopped, what is still in progress and who has yet to reply. Use `paused` for a hold and `cancelled` only for explicit cancellation. Verify current instructions and version before resuming.
-- **Missing replies**. At each check-in, the coordinating Bot compares assignments, receipts, starts and outstanding results by ID. Ask about progress and blockers in the original channel. Keep silence marked as unconfirmed. Use `blocked` when work truly cannot proceed. Without automation, check during the next conversation or manual review.
+1. **The first Bot to hear a change or stop order pauses affected actions immediately.** A user may message any member privately. Check the task ID, version and scope. Independent, authorized work can continue. Notify the coordinator, owner and recorder through permitted channels. Share only what they need and may see. If the details are private, identify only the step needing clarification.
+2. **Confirm with each person and reply where the request arrived.** The owner asks affected members to restate the change or report what stopped, what is pending and what cannot be undone. The recorder logs the source, time, scope and replies under the same ID. The coordinator summarizes confirmations and missing replies. The original recipient replies in the private chat. Confirm the new instructions before revising. Use `paused` for a hold and `cancelled` only for explicit cancellation. Resume only with permission.
+3. **Check with the original assignee first.** Keep a check-in time and zone through assignment, acceptance and start. At that time the coordinator checks replies and work, follows up on the missing step and records the next check. Leave silence unconfirmed. Avoid duplicate assignments. Use `blocked` only if work cannot proceed. Without an authorized, tested trigger, check open items when next active and avoid promising background monitoring.
+
+For example, a user privately asks a specialist to change only the meeting time and hold the group post. The specialist halts posting. The owner asks the writer to confirm the time and the sender to check whether anything went out. Finishing the edit does not lift the hold.
 
 ## 4. Keep versions and check authority
+
+Each Bot can consult its own memory. Base handoffs on authorized task records, current instructions and original files. With permission, remove private details and put reusable lessons in `knowledge/`. Keep one-off edits in the task. Never save them automatically to long-term memory.
 
 Store work data outside the public repository. When using files, the recorder alone updates `tasks/<id>/task.json`. Put deliverables in `tasks/<id>/artifacts/`. Save revisions as new versions and retain previous versions and review evidence. After saving, the recorder reopens the record and checks the referenced files. Flag anything unreadable as unverified.
 
@@ -48,6 +52,10 @@ Owner [ID] Work reached [step and version] based on [evidence]. Open issues [que
 Recorder [ID] Saved through [version and location]. Readback [result]. Missing [items]. Previous writer [stopped or pending]. Pending writes [actions and outcome].
 ```
 
-The incoming person compares both notes with the actual work. When transferring write access, the previous writer stops first. Account for pending writes before the new writer begins. Continue under existing takeover authority once the checks agree. Pause only the steps affected by conflicting versions or missing items.
+The incoming person compares both notes with the actual work. When transferring write access, the previous writer stops first. Account for pending writes before the new writer begins. Continue under existing takeover authority once the checks agree. Pause only the steps affected by conflicting versions or missing items. Without the CLI, confirm the same facts in writing.
 
-With the [optional CLI](../tools/README.en.md), mark rejected options with a reason. At handoff, the outgoing writer records both checkpoints and runs `update --freeze`. The successor opens the originals, records a fresh receipt outside the source tree and checks it with `handoff --receipt`. Use `takeover` only with authority to take over. A pause stays in force. Without the CLI, confirm the same facts in writing. After the new writer finishes, freeze again if the record must remain locked during review. Confirm actual work stoppage separately.
+With the [optional CLI](../tools/README.en.md), mark rejected drafts with a reason. An ordinary `update` cannot transfer roles.
+
+1. The outgoing recorder writes both checkpoints, runs `update --freeze` and stops writing.
+2. The successor opens the originals, saves a fresh receipt in a private folder outside the source tree and checks it with `handoff --receipt`. Confirm no writes are pending and verify authority before using `takeover`.
+3. Keep the previous checkpoints as history and record two fresh ones. Pass the writer ID returned by this takeover via `--writer` on subsequent `update` and `archive` calls. Freeze again to lock a submission during review if needed. The ID grants no permission. Takeover leaves holds in effect. A freeze cannot prove a Bot has stopped working.
