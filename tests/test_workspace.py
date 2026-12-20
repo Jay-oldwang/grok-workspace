@@ -1,0 +1,251 @@
+"""Black-box CLI tests. Each test owns a fresh, disposable workspace."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+CLI = Path(__file__).resolve().parents[1] / "tools" / "workspace.py"
+
+
+class WorkspaceTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name).resolve()
+        self.root = self.work / "private"
+        self.task = self.root / "tasks" / "T01"
+        self.record = self.task / "task.json"
+        self.source = self.work / "draft one.txt"
+        self.copy = self.task / "artifacts" / "v1" / self.source.name
+
+    def cli(self, command, *args, codes=(0,)):
+        result = subprocess.run(
+            [sys.executable, "-X", "utf8", str(CLI), command, "--root", str(self.root), *args],
+            cwd=self.work, capture_output=True, encoding="utf-8", timeout=20,
+        )
+        self.assertIn(result.returncode, codes, f"{command}\n{result.stdout}\n{result.stderr}")
+        if "--json" in args:
+            json.loads(result.stdout)
+        return result.stdout
+
+    def add(self, task_id="T01", codes=(0,)):
+        self.cli(
+            "add", task_id, "--title", "Sample report", "--owner", "A",
+            "--recorder", "C", "--request", "Review draft", "--next", "Read draft",
+            codes=codes,
+        )
+
+    def create_task(self):
+        self.cli("init")
+        self.add()
+
+    def archive(self, version="v1", codes=(0,)):
+        self.cli("archive", "T01", self.source, "--version", version, "--author", "B", codes=codes)
+
+    def create_archive(self):
+        self.create_task()
+        self.source.write_bytes(b"version one\n")
+        self.archive()
+
+    def set_past_check(self, status):
+        data = json.loads(self.record.read_text(encoding="utf-8-sig"))
+        data.update(status=status, check_at="2001-01-01T00:00:00+00:00")
+        self.record.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_repeated_init_preserves_user_files(self):
+        self.cli("init")
+        self.assertTrue((self.root / "tasks").is_dir())
+        note = self.root / "note.txt"
+        note.write_bytes(b"keep me")
+        self.cli("init")
+        self.assertEqual(note.read_bytes(), b"keep me")
+
+    def test_init_refuses_unmarked_nonempty_directory(self):
+        self.root.mkdir()
+        note = self.root / "note.txt"
+        note.write_bytes(b"keep me")
+        self.cli("init", codes=(2,))
+        self.assertEqual(list(self.root.iterdir()), [note])
+        self.assertEqual(note.read_bytes(), b"keep me")
+
+    def test_init_cannot_replace_a_file_with_a_directory(self):
+        self.root.write_bytes(b"occupied")
+        self.cli("init", codes=(2,))
+        self.assertEqual(self.root.read_bytes(), b"occupied")
+
+    def test_add_requires_initialized_root(self):
+        self.root.mkdir()
+        self.add(codes=(2,))
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_status_reports_stored_task(self):
+        self.create_task()
+        record = json.loads(self.record.read_text(encoding="utf-8-sig"))
+        tasks = json.loads(self.cli("status", "--json"))["tasks"]
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0]["id"], "T01")
+        self.assertEqual(tasks[0]["title"], "Sample report")
+        self.assertEqual(tasks[0]["status"], record["status"])
+
+    def test_task_id_cannot_leave_tasks_directory(self):
+        self.cli("init")
+        self.add("../escape", codes=(2,))
+        self.assertFalse((self.root / "escape").exists())
+
+    def test_archive_copies_source_and_protects_existing_version(self):
+        self.create_archive()
+        self.assertEqual(self.source.read_bytes(), b"version one\n")
+        self.assertEqual(self.copy.read_bytes(), self.source.read_bytes())
+        self.source.write_bytes(b"version two\n")
+        self.archive(codes=(2,))
+        self.assertEqual(self.copy.read_bytes(), b"version one\n")
+        self.assertEqual(self.source.read_bytes(), b"version two\n")
+        self.source = self.work / "different.txt"
+        self.source.write_bytes(b"extra")
+        self.archive(codes=(2,))
+        self.assertFalse((self.copy.parent / self.source.name).exists())
+
+    def test_version_cannot_leave_artifacts_directory(self):
+        self.create_task()
+        self.source.write_bytes(b"draft")
+        self.archive("../escape", codes=(2,))
+        self.assertFalse((self.task / "escape").exists())
+
+    def test_check_reports_missing_artifact(self):
+        self.create_archive()
+        self.copy.unlink()
+        self.assertIn("MISSING_FILE", self.cli("check", "--json", codes=(1,)))
+
+    def test_check_detects_same_size_edit(self):
+        self.create_archive()
+        self.copy.write_bytes(b"version two\n")
+        self.assertIn("HASH_MISMATCH", self.cli("check", "--json", codes=(1,)))
+
+    def test_check_distinguishes_working_and_paused(self):
+        self.create_task()
+        self.set_past_check("working")
+        self.assertIn("OVERDUE", self.cli("check", "--json", codes=(1,)))
+        self.set_past_check("paused")
+        report = self.cli("check", "--json", codes=(0, 1))
+        self.assertNotIn("INVALID_RECORD", report)
+        self.assertNotIn("OVERDUE", report)
+
+    def test_check_reports_invalid_json_without_repairing_it(self):
+        self.create_task()
+        self.record.write_bytes(b'{"id":')
+        self.assertIn("INVALID_RECORD", self.cli("check", "--json", codes=(1,)))
+        self.assertEqual(self.record.read_bytes(), b'{"id":')
+
+    def test_handoff_summarizes_task_without_writes(self):
+        self.create_archive()
+
+        def snapshot():
+            return {
+                path: (path.stat().st_mtime_ns, path.read_bytes() if path.is_file() else None)
+                for path in self.root.rglob("*")
+            }
+
+        before = snapshot()
+        summary = self.cli("handoff", "T01", codes=(0, 1))
+        self.assertIn("Sample report", summary)
+        self.assertIn("v1", summary)
+        self.assertEqual(snapshot(), before)
+
+
+    def test_empty_handoff_cannot_export_other_tasks(self):
+        self.create_task()
+        self.assertNotIn("Sample report", self.cli("handoff", "", codes=(2,)))
+
+    def test_complete_requires_selected_verified_and_delivered_original(self):
+        self.create_archive()
+        args = ("update", "T01", "--status", "done", "--note", "Handover recorded",
+                "--work-stop", "Complete", "--record-stop", "Closed", "--current", "v1")
+        before = self.record.read_bytes()
+        self.cli(*args, codes=(2,))
+        self.assertEqual(self.record.read_bytes(), before)
+        self.cli(*args, "--verified", "v1", "--delivered", "v1")
+        self.cli("check")
+        self.copy.write_text("Changed", encoding="utf-8")
+        self.cli(*args, codes=(2,))
+
+    def test_new_candidate_does_not_select_itself(self):
+        self.create_archive()
+        self.cli("update", "T01", "--current", "v1", "--note", "Use first",
+                 "--work-stop", "First ready", "--record-stop", "Read v1")
+        self.archive("v2")
+        report = json.loads(self.cli("handoff", "T01", "--json"))
+        self.assertEqual(report["tasks"][0]["current"], "v1")
+        self.cli("update", "T01", "--current", "v2", "--note", "New selection")
+        output = self.cli("handoff", "T01", codes=(1,))
+        self.assertIn("MISSING_CHECKPOINT", output)
+
+    def test_readback_rejects_stale_or_incomplete_data(self):
+        self.create_archive()
+        self.cli("update", "T01", "--current", "v1", "--note", "Ready",
+                 "--work-stop", "Waiting", "--record-stop", "Read v1")
+        report = json.loads(self.cli("handoff", "T01", "--json"))
+        receipt = self.work / "readback.json"
+        args = ("handoff", "T01", "--receipt", receipt)
+        data = {k: report["tasks"][0][k] for k in ("id", "status", "current", "next", "limits")}
+        data.update(revision=report["revision"], writer_stopped=True, pending_writes=True)
+        receipt.write_text(json.dumps(data), encoding="utf-8")
+        self.assertIn("pending_writes", self.cli(*args, codes=(1,)))
+        data["pending_writes"] = False
+        receipt.write_text(json.dumps(data), encoding="utf-8")
+        self.cli(*args)
+        self.cli("update", "T01", "--status", "paused", "--note", "Stop")
+        self.assertIn("revision", self.cli(*args, codes=(1,)))
+
+    def test_automation_signals_do_not_authorize_action(self):
+        self.create_task()
+        for state, finding in (("assigned", "NO_RECEIPT"), ("accepted", "NO_START")):
+            self.cli("update", "T01", "--status", state, "--check-at",
+                     "2000-03-04T05:06:00Z", "--note", "Missed checkpoint")
+            self.assertIn(finding, self.cli("check", codes=(1,)))
+        self.cli("update", "T01", "--status", "paused", "--note", "Wait")
+        self.cli("check")
+        self.cli("update", "T01", "--check-at", "2027-06-09T14:30", "--note", "naive", codes=(2,))
+
+    def test_board_escapes_markup_and_limits_visible_fields(self):
+        self.cli("init")
+        self.cli("add", "T01", "--title", "<script>unsafe()</script>", "--owner", "甲",
+                 "--recorder", "C", "--request", "sensitive-note", "--next", "请确认")
+        html = self.cli("status", "--html", "--lang", "zh")
+        self.assertIn("&lt;script&gt;", html)
+        self.assertIn("任务看板", html)
+        self.assertNotIn("sensitive-note", html)
+        self.assertNotIn("<script>", html)
+        self.assertIn("Task board", self.cli("status", "--html"))
+        self.cli("status", "--save-board", "board.html")
+        self.assertIn("Task board", (self.root / "board.html").read_text(encoding="utf-8"))
+        self.cli("status", "--save-board", "board.html", codes=(2,))
+        self.cli("status", "--save-board", "../oops.html", codes=(2,))
+        self.assertFalse((self.work / "oops.html").exists())
+
+    def test_unindexed_files_and_busy_writer(self):
+        self.create_archive()
+        (self.copy.parent / "unexpected").touch()
+        self.assertIn("UNINDEXED", self.cli("check", codes=(1,)))
+        (self.root / ".writing").touch()
+        self.assertIn("WRITE_IN_PROGRESS", self.cli("status", codes=(1,)))
+        self.cli("update", "T01", "--note", "Conflict", codes=(2,))
+
+    def test_invalid_filesystem_location(self):
+        self.create_task()
+        self.cli("archive", "T01", self.work / "absent", "--version", "v1",
+                 "--author", "B", codes=(2,))
+        self.cli("update", "T01", "--current", "unknown", "--note", "Mistake", codes=(2,))
+        self.assertFalse((self.task / "artifacts" / "v1").exists())
+
+    def test_manual_record_drift_is_not_silently_overwritten(self):
+        self.create_task()
+        self.set_past_check("paused")
+        self.assertIn("LOG_MISMATCH", self.cli("check", codes=(1,)))
+        self.cli("update", "T01", "--note", "Conflict", codes=(2,))
+
+if __name__ == "__main__":
+    unittest.main()
