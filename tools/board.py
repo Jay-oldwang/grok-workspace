@@ -77,8 +77,7 @@ def render(report: dict, lang: str) -> str:
         status = task["status"]
         style = ' class="alert"' if status == "blocked" else ""
         label = status_label(status, lang)
-        if "frozen" in task:
-            label += " · " + freeze_label(task["frozen"], lang)
+        label += " · " + tr("CLI writes", "工具写入") + " · " + freeze_label(task.get("frozen", False), lang)
         values = [label, task["owner"], task["current"], task["next"], task["check_at"]]
         cells = "".join(f'<td><span class="label" aria-hidden="true">{h}</span>{text(v)}</td>'
                         for h, v in zip(headings[1:], values))

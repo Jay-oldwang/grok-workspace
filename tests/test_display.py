@@ -83,13 +83,15 @@ class DisplayTests(unittest.TestCase):
     def test_optional_freeze_state_and_unset_check_time(self):
         self.task["check_at"] = ""
         self.report["issues"].clear()
-        self.assertIn("停写状态 · 已停写", display.summary(self.report, "zh"))
+        self.assertIn("工具写入 · 已冻结", display.summary(self.report, "zh"))
         self.task["frozen"] = False
         text = display.summary(self.report, "zh")
-        self.assertIn("停写状态 · 未停写", text)
+        self.assertIn("工具写入 · 未冻结", text)
         self.assertIn("下次核验 · —", text)
         del self.task["frozen"]
-        self.assertNotIn("停写状态", display.summary(self.report, "zh"))
+        self.assertIn("工具写入 · 未冻结", display.summary(self.report, "zh"))
+        self.assertNotIn("未停写", display.summary(self.report, "zh"))
+        self.assertIn("CLI writes · Not frozen", display.summary(self.report, "en"))
 
     def test_finding_codes_remain_searchable_and_names_stay_literal(self):
         self.report["issues"].extend([

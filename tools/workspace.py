@@ -20,7 +20,7 @@ if __package__:
 else:
     from display import board_data, freeze_label, offset, stamp, status_label, summary
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 SOURCE = Path(__file__).resolve().parents[1]
 MARKER = ".grok-workspace"
 FORMAT = "grok-workspace/1"
@@ -279,7 +279,7 @@ def update(folder, args):
             if k in ("current", "verified", "delivered") and value != "-" and value not in versions:
                 raise ValueError("Unknown version. Archive the file first")
             task[k] = "" if k in FIELDS and value == "-" else label(value)
-    if args.reject:
+    if args.reject is not None:
         if args.reject not in versions:
             raise ValueError("Unknown version. Archive the file first")
         item = next(v for v in task["artifacts"] if v["version"] == args.reject)
@@ -437,6 +437,16 @@ def compare_receipt(report, path):
             report["issues"].append(dict(id=task["id"], code="RECEIPT_MISMATCH", detail=k))
 
 
+RECEIPT_HELP = """Receipt JSON / 交接回执（UTF-8）
+  id, status, current, next, limits, revision, writer_stopped, pending_writes
+Copy the first five values from tasks[0] and revision from the top level
+of a fresh handoff --json. Confirm the writer stopped and no writes are pending.
+Use true and false respectively only after checking. A freeze is a CLI guard.
+从最新 handoff --json 的 tasks[0] 取前五项，顶层取 revision。
+核实原人已停写且无在途写入后，末两项才填 true、false，未知填 null。
+冻结仅限制工具写入。交接回执匹配不授予权限。"""
+
+
 def parser():
     main = argparse.ArgumentParser(description=__doc__)
     main.add_argument("--version", action="version", version=VERSION)
@@ -450,7 +460,8 @@ def parser():
         ("handoff", "Inspect one task and print a handoff with its history"),
         ("status", "Print a snapshot or render an offline dashboard"),
     ):
-        sub = actions.add_parser(name, help=help_text)
+        sub = actions.add_parser(name, help=help_text, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog=RECEIPT_HELP if name in ("handoff", "takeover") else None)
         sub.add_argument("--root", required=True, type=Path, help="Private workspace, outside this package")
         sub.add_argument("--lang", choices=["en", "zh"], default="en")
         sub.add_argument("--tz", default="UTC", type=offset, help="Display UTC or a fixed offset, e.g. +08:00")

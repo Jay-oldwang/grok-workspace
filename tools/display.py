@@ -26,7 +26,7 @@ _FIELDS = {
     "revision": ("Revision", "快照指纹"), "id": ("Task ID", "任务编号"),
     "writer_stopped": ("Writer stopped", "原记录员已停写"),
     "pending_writes": ("Pending writes", "在途写入"),
-    "frozen": ("Write freeze", "停写状态"),
+    "frozen": ("CLI writes", "工具写入"),
 }
 _ISSUES = {
     "NO_CHECK_TIME": ("Missing check time", "未设置下次核验时间"),
@@ -91,8 +91,8 @@ def status_label(status, lang):
 
 def freeze_label(frozen, lang):
     if lang == "zh":
-        return "已停写" if frozen else "未停写"
-    return "Writes frozen" if frozen else "Writes not frozen"
+        return "已冻结" if frozen else "未冻结"
+    return "Frozen" if frozen else "Not frozen"
 
 
 def issue_detail(issue, lang):
@@ -135,8 +135,7 @@ def summary(report, lang, handoff=False, tz="UTC"):
         for key in fields:
             value = status_label(task[key], lang) if key == "status" else task[key]
             out.append(f"- {_FIELDS[key][zh]} · {value or '—'}")
-        if "frozen" in task:
-            out.append(f"- {_FIELDS['frozen'][zh]} · {freeze_label(task['frozen'], lang)}")
+        out.append(f"- {_FIELDS['frozen'][zh]} · {freeze_label(task.get('frozen', False), lang)}")
         if handoff:
             out.append(f"- {_FIELDS['revision'][zh]} · {data['revision']}")
             if "receipt_matched" in data:

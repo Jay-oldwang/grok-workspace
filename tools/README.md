@@ -62,6 +62,10 @@ python tools/workspace.py handoff NIGHT-01 --root ../my-private-work --receipt .
 
 **另获接手授权后**，若 D 兼任两岗，可用 `python tools/workspace.py takeover NIGHT-01 --root ../my-private-work --receipt ../my-private-work/readback.json --owner D --recorder D --note "D 已获授权接手"`。工具复核回执和文件完整性，交接并解除写入冻结，保留任务状态、两个停点及权限边界。暂停的任务仍暂停。工具无法验证身份或授予权限。
 
+用 `handoff --help` 或 `takeover --help` 查看回执的八个字段。前五项取自 `handoff --json` 的 `tasks[0]`，`revision` 取自顶层。停写和在途两项须单独核实。
+
+**工具写入**只说明这个版本的工具是否阻止更新和归档。显示“未冻结”时，记录员也可能已经停工。接手后如需在送审或下次交班时锁定记录，请再次执行 `update --freeze`。冻结不会停止正在运行的作业。
+
 ## 看懂检查结果
 
 | 结果 | 如何处理 |

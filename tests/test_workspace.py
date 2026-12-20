@@ -333,13 +333,32 @@ class WorkspaceTests(unittest.TestCase):
                  "--note-file", note, codes=(2,))
         self.assertFalse((self.copy.parent.parent / "v2").exists())
 
+    def test_handoff_help_lists_the_receipt_fields(self):
+        for cmd in ("handoff", "takeover"):
+            help_text = self.cli(cmd, "--help")
+            for field in ("id", "status", "current", "next", "limits", "revision",
+                          "writer_stopped", "pending_writes", "tasks[0]", "交接回执"):
+                self.assertIn(field, help_text)
+
+    def test_writer_stop_and_cli_freeze_are_distinct(self):
+        self.create_task()
+        self.cli("update", "T01", "--note", "Ready", "--work-stop", "Wait",
+                 "--record-stop", "Writer stopped")
+        text = self.cli("handoff", "T01", "--lang", "zh")
+        self.assertIn("工具写入 · 未冻结", text)
+        self.assertIn("记录停点 · Writer stopped", text)
+        self.assertNotIn("未停写", text)
+        self.assertIn("CLI writes · Not frozen", self.cli("status", "--html"))
+        self.cli("update", "T01", "--freeze", "--note", "Freeze")
+        self.assertIn("CLI writes · Frozen", self.cli("handoff", "T01"))
+
     def test_display_zone_is_not_persisted(self):
         self.freeze()
         original = self.record.read_bytes()
         self.assertIn("UTC+08:00", self.cli("handoff", "T01", "--tz", "+08:00"))
         self.assertIn("UTC-05:30", self.cli("check", "--tz=-05:30"))
         html = self.cli("status", "--html", "--lang", "zh", "--tz", "-05:30")
-        for item in ("已停写", "UTC-05:30", "停点", "2/2", "已核验", "已交付"):
+        for item in ("工具写入 · 已冻结", "UTC-05:30", "停点", "2/2", "已核验", "已交付"):
             self.assertIn(item, html)
         self.assertNotIn("No restart", html)
         self.cli("status", "--tz", "+08:60", codes=(2,))

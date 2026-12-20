@@ -62,6 +62,10 @@ python tools/workspace.py handoff NIGHT-01 --root ../my-private-work --receipt .
 
 **Only after separate authorization**, if D will hold both roles, run `python tools/workspace.py takeover NIGHT-01 --root ../my-private-work --receipt ../my-private-work/readback.json --owner D --recorder D --note "D authorized to take over"`. This rechecks the readback and file integrity, changes roles and lifts the write freeze. It preserves the task status, both checkpoints and limits. Paused tasks stay paused. The tool cannot verify identity or grant permission.
 
+Use `handoff --help` or `takeover --help` for the eight receipt fields. In `handoff --json`, read the first five from `tasks[0]` and `revision` from the top level. Independently check the two writer flags.
+
+**CLI writes** shows whether this version of the tool blocks updates and archiving. A writer may have stopped even when the tool shows “Not frozen”. After a takeover, use `update --freeze` again when the new writer should lock the record for review or another transfer. The guard does not stop running jobs.
+
 ## What findings mean
 
 | Finding | Response |
