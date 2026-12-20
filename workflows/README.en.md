@@ -35,6 +35,8 @@ Use `accepted` when someone takes the assignment, `working` once work begins and
 2. **Confirm with each person and reply where the request arrived.** The owner asks affected members to restate the change or report what stopped, what is pending and what cannot be undone. The recorder logs the source, time, scope and replies under the same ID. The coordinator summarizes confirmations and missing replies. The original recipient replies in the private chat. Confirm the new instructions before revising. Use `paused` for a hold and `cancelled` only for explicit cancellation. Resume only with permission.
 3. **Check with the original assignee first.** Keep a check-in time and zone through assignment, acceptance and start. At that time the coordinator checks replies and work, follows up on the missing step and records the next check. Leave silence unconfirmed. Avoid duplicate assignments. Use `blocked` only if work cannot proceed. Without an authorized, tested trigger, check open items when next active and avoid promising background monitoring.
 
+When the user requests an answer in the original private chat, include that reply in the assignment and in the list of outstanding confirmations. Once the result is checked, the coordinator sends a short confirmation to that Bot. It answers in the original chat and reports delivery or a specific failure. A message to another Bot alone cannot close this step.
+
 For example, a user privately asks a specialist to change only the meeting time and hold the group post. The specialist halts posting. The owner asks the writer to confirm the time and the sender to check whether anything went out. Finishing the edit does not lift the hold.
 
 ## 4. Keep versions and check authority

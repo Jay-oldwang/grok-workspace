@@ -405,7 +405,7 @@ def consistent(task):
             and last["at"] == task["updated_at"] and last["status"] == task["status"])
 
 
-def scan(root, tid=None):
+def scan(root, tid=None, *, handoff=False):
     tasks = root / "tasks"
     report = {"checked_at": now(), "tasks": [], "issues": []}
     if os.path.lexists(root / ".writing"):
@@ -423,12 +423,12 @@ def scan(root, tid=None):
     for folder in folders:
         try:
             task = load_task(folder)
-            inspect_task(folder, task, report, tid is not None)
+            inspect_task(folder, task, report, handoff)
             if not consistent(task):
                 report["issues"].append(dict(id=folder.name, code="LOG_MISMATCH", detail="task.json"))
             if task != read_json(folder / "task.json"):
                 report["issues"].append(dict(id=folder.name, code="CHANGED_DURING_SCAN", detail="task.json"))
-            if tid is not None:
+            if handoff:
                 report["revision"] = revision(task)
             report["tasks"].append(task)
         except (OSError, ValueError, TypeError, OverflowError, RecursionError):
@@ -496,6 +496,8 @@ def parser():
             output.add_argument("--html", action="store_true", help="Print an offline HTML snapshot")
         if name in ("add", "update", "archive", "handoff", "takeover"):
             sub.add_argument("id")
+        if name in ("check", "status"):
+            sub.add_argument("id", nargs="?", help="Optional task ID. Omit for the whole workspace")
         if name == "add":
             for field in TEXT:
                 if field == "limits":
@@ -541,14 +543,20 @@ def main():
         args.note = label(physical(args.note_file).read_text(encoding="utf-8-sig").rstrip("\n"))
     root = workspace(args.root, args.cmd == "init")
     if args.cmd in ("status", "check", "handoff"):
-        report = scan(root, getattr(args, "id", None))
+        report = scan(root, getattr(args, "id", None), handoff=args.cmd == "handoff")
         if args.cmd == "handoff" and args.receipt:
             compare_receipt(report, args.receipt)
         if args.json:
-            if args.cmd != "handoff":
-                for task in report["tasks"]:
-                    for field in ("log", "request", "limits", "work_stop", "record_stop", "writer"):
+            # Compute revisions against the unmodified record, then project for sharing.
+            for task in report["tasks"]:
+                task.pop("writer", None)
+                if args.cmd != "handoff":
+                    for field in ("log", "request", "limits", "work_stop", "record_stop"):
                         task.pop(field, None)
+                else:
+                    for item in task["log"]:
+                        if isinstance(item.get("snapshot"), dict):
+                            item["snapshot"].pop("writer", None)
             print(encode(report), end="")
         elif args.cmd == "status" and (args.html or args.save_board):
             if __package__:
@@ -585,8 +593,6 @@ def main():
                 response["frozen"] = task["frozen"]
             if args.cmd == "takeover":
                 response["writer"] = task["writer"]
-                if task.get("awaiting"):
-                    response["awaiting"] = task["awaiting"]
             if args.cmd == "archive":
                 response.update(task["artifacts"][-1])
     if args.json:

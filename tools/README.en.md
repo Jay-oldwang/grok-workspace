@@ -42,7 +42,7 @@ Open `board.html` in the private directory. Use a new filename for each snapshot
 
 Pause affected actions as soon as a change or stop request arrives. Record the roles still owing a reply with `update … --awaiting "Editor, reviewer" --note "Time changed. Both notified."`. Shorten the list as confirmations arrive. Use `--awaiting -` with evidence once everyone has replied. The list survives takeover. Outstanding replies trigger `AWAITING_ACK` and prevent closing the task. Clearing the list leaves a pause in force. Keep private messages out of this field.
 
-Use `check` or the board to spot missed replies and check times. Ask the original owner and record the next checkpoint. `--check-at -` clears a deadline. Active work still needs a time. The tool does not send messages or wake Bots.
+Use `check` for the whole workspace, `check NIGHT-01` or `status NIGHT-01` for one task, and `handoff NIGHT-01` for a transfer. The ID goes directly after the command. Check which task a finding belongs to. Pass `--tz +08:00` to each command that needs that display zone, including writes. Ask the original owner and record the next checkpoint. `--check-at -` clears a deadline. Active work still needs a time. The tool does not send messages or wake Bots.
 
 ### Exclude a rejected draft
 
@@ -72,7 +72,7 @@ python tools/workspace.py handoff NIGHT-01 --root ../my-private-work --receipt .
 
 `python tools/workspace.py update NIGHT-01 --root ../my-private-work --writer WRITER --work-stop "D read v3. Verification pending" --record-stop "D reopened the original" --note "Handoff checked"`
 
-Previous checkpoints stay in history. Enter both new checkpoints after taking over. Until then `handoff` reports `MISSING_CHECKPOINT`. Closed tasks retain their closing notes until reopened. Each takeover rotates the reference. If it is missing or outdated, stop and confirm the current recorder and handoff result. This prevents accidental writes but cannot prove identity. Leave the reference off dashboards.
+Previous checkpoints stay in history. Enter both new checkpoints after taking over. Until then `handoff` reports `MISSING_CHECKPOINT`. Closed tasks retain their closing notes until reopened. Each takeover rotates the reference. If it is missing or outdated, stop and confirm the current recorder and handoff result. This prevents accidental writes but cannot prove identity. Only `takeover` returns the reference. Read-only exports omit it from the task and all historical snapshots. Keep it out of notes, logs and dashboards. If the receipt is lost, pause and let the authorized current recorder verify `writer` in the private task record.
 
 **Upgrading**　Back up first and upgrade all writers together. Older tasks retain their existing workflow until the first takeover with this version. For previously transferred tasks, freeze and complete a checked takeover before starting another round to enable the new protection.
 

@@ -25,6 +25,8 @@ Open authorized originals and verify versions before listing locations, review o
 
 Use short sentences and lists. Write “None” only after checking and “Unverified” when evidence is missing. Omit private messages, writer IDs, secrets and paths that should stay private.
 
+Keep historical checkpoints separate from the next action. If a previous next step is already complete, show its evidence and the decision now pending. Label simulated findings by task ID.
+
 The Page shows the most recent check. Leave shared task records and permissions unchanged. Do not publish, send externally, create Bots or schedule refreshes. When I say “Refresh my workspace”, check the sources again and update the same Page by ID without creating duplicate entries. Keep references to earlier versions.
 
 Reopen the Page and check private visibility, task IDs, selected versions and original file links. Return the Page location, actual coverage and unverified items. Tell me if you cannot reopen it.

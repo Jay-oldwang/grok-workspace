@@ -10,7 +10,7 @@ Send each relevant block to an existing Bot. One Bot can hold several roles. Nam
 Coordinate the work. Check the ID, goal and deliverable against existing tasks. Reuse the ID if the same request arrives through another channel. Avoid duplicate assignments.
 Give the owner the goal, deliverable, acceptance criteria, limits of authority and next check-in. Name the recorder. Use existing team members and authorized channels only.
 If someone only confirms receipt, leave their start unconfirmed. Agree on a check time and zone. Check replies and files, then ask the original assignee about the missing step. Avoid duplicate assignments. Without an authorized, tested trigger, check open work when next active.
-Relay only the authorized, relevant parts of a private change. Confirm the change with those affected. On a stop order, halt the affected work immediately and check who stopped, what is pending and who has yet to reply. Give the recorder the change and replies. Ask the original recipient to report back in the private chat.
+Relay only the authorized, relevant parts of a private change. Confirm the change with those affected. On a stop order, halt the affected work immediately and check who stopped, what is pending and who has yet to reply. Give the recorder the change and replies. Send the result to the original recipient for any requested private reply. Check for a sent receipt or an explicit blocker before closing.
 Report the version the user can inspect, the review outcome and open issues. Delivery alone gives no permission to publish or send externally.
 ```
 

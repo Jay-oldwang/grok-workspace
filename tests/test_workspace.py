@@ -386,6 +386,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(before, self.record.read_bytes())
         self.assertNotIn(first, self.cli("status", "--html"))
         self.assertNotIn(first, self.cli("status", "--json"))
+        self.assertNotIn(first, self.cli("handoff", "T01", "--json", codes=(1,)))
         text = self.cli("handoff", "T01", codes=(1,))
         self.assertIn("Previous handoff checkpoints · No restart / Stopped", text)
         self.assertIn("MISSING_CHECKPOINT", text)
@@ -394,6 +395,7 @@ class WorkspaceTests(unittest.TestCase):
         self.cli("update", "T01", "--writer", first, "--note", "Ready",
                  "--work-stop", "Still paused", "--record-stop", "Released", "--freeze")
         report = json.loads(self.cli("handoff", "T01", "--json"))
+        self.assertNotIn(first, json.dumps(report))
         rec = json.loads(path.read_bytes())
         rec["revision"] = report["revision"]
         path.write_text(json.dumps(rec), encoding="utf-8")
@@ -438,6 +440,30 @@ class WorkspaceTests(unittest.TestCase):
         self.cli(*args, codes=(2,))
         self.cli(*args, "--awaiting", "-")
         self.cli("check")
+
+    def test_scoped_check_does_not_hide_a_global_warning(self):
+        self.create_task()
+        self.add("T02")
+        self.cli("update", "T02", "--awaiting", "Reviewer", "--note", "Pending")
+        self.assertIn("AWAITING_ACK", self.cli("check", codes=(1,)))
+        clean = json.loads(self.cli("check", "T01", "--json"))
+        self.assertEqual([t["id"] for t in clean["tasks"]], ["T01"])
+        self.assertNotIn("T02", self.cli("status", "T01", "--html"))
+        self.assertIn("待确认岗位 · Reviewer", self.cli("status", "T02", "--lang", "zh", codes=(1,)))
+        self.assertIn("MISSING_CHECKPOINT", self.cli("handoff", "T01", codes=(1,)))
+        self.cli("check", "MISSING", codes=(2,))
+        self.cli("status", "", codes=(2,))
+        (self.root / ".writing").touch()
+        self.assertIn("WRITE_IN_PROGRESS", self.cli("check", "T01", codes=(1,)))
+
+    def test_zone_applies_to_update_and_archive(self):
+        self.create_task()
+        self.source.write_bytes(b"Test")
+        cn = ("--lang", "zh", "--tz", "+08:00")
+        archived = self.cli("archive", "T01", self.source, "--author", "A", "--version", "v1", *cn)
+        updated = self.cli("update", "T01", "--current", "v1", "--note", "Select", *cn)
+        self.assertEqual(archived.count("UTC+08:00"), 2)
+        self.assertIn("UTC+08:00", updated)
 
 if __name__ == "__main__":
     unittest.main()

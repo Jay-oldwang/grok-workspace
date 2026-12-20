@@ -138,6 +138,7 @@ def summary(report, lang, handoff=False, tz="UTC"):
         for key in fields:
             value = status_label(task[key], lang) if key == "status" else task[key]
             out.append(f"- {_FIELDS[key][zh]} · {value or '—'}")
+        out.append(("- 待确认岗位 · " if zh else "- Awaiting replies · ") + (task.get("awaiting") or "—"))
         out.append(f"- {_FIELDS['frozen'][zh]} · {freeze_label(task.get('frozen', False), lang)}")
         if handoff:
             out.append(f"- {_FIELDS['revision'][zh]} · {data['revision']}")
